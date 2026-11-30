@@ -2886,6 +2886,7 @@
           {
             "group": "Finance Workflows",
             "pages": [
+              "solutions/finance/index",
               "solutions/finance/settle-dvp",
               "solutions/finance/hcs-audit-trail",
               "solutions/finance/ats-bond",

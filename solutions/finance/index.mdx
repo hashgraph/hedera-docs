@@ -1,0 +1,50 @@
+---
+title: "Finance Workflows on Hedera"
+sidebarTitle: Overview
+description: "Runnable templates for capital-markets workflows on Hedera: DvP settlement, a regulator's audit trail, bond issuance and coupons, a regulated token, and collateral mobility. Each one runs on testnet and shows a single mechanism end to end."
+---
+
+import FinanceTemplateDisclaimer from '/snippets/finance-template-disclaimer.mdx';
+
+The Finance Workflows templates are runnable Hedera apps, each built around one mechanism a capital-markets system needs: settling a trade so neither side is exposed, proving to a regulator what was done and why, paying a bond's coupons without an operator, or lending against collateral that never moves.
+
+Every template runs on Hedera testnet, walks you through its mechanism one step at a time, and includes a step that tries to break it so you can watch the network refuse. Each page explains how the workflow is built, what it costs to run, and what it deliberately leaves out.
+
+<FinanceTemplateDisclaimer />
+
+## The workflows
+
+<Columns cols={2}>
+  <Card title="DvP Settlement" icon="arrow-right-arrow-left" href="/solutions/finance/settle-dvp" arrow>
+    Settle a security against a stablecoin in one native transfer: both legs move together, or neither does. No escrow contract.
+  </Card>
+  <Card title="HCS Audit Trail" icon="clipboard-list" href="/solutions/finance/hcs-audit-trail" arrow>
+    Log the reason, authority and documents behind every action on a token — including the decisions that never reach the ledger.
+  </Card>
+  <Card title="ATS Bond Issuance" icon="file-contract" href="/solutions/finance/ats-bond" arrow>
+    Issue an ERC-1400 bond through the Asset Tokenization Studio factory, restrict who may hold it, and distribute it to investors.
+  </Card>
+  <Card title="Bond Coupons" icon="calendar-check" href="/solutions/finance/bond-coupons" arrow>
+    A bond that pays its own coupons and books the next payment itself through HIP-1215. No keepers, bots or cron jobs.
+  </Card>
+  <Card title="Regulated Token" icon="shield-halved" href="/solutions/finance/regulated-token" arrow>
+    Compliance rules as keys on the token, enforced by the network, where freezing or wiping a holder takes two officers out of three.
+  </Card>
+  <Card title="Collateral Mobility" icon="building-columns" href="/solutions/finance/collateral-mobility" arrow>
+    Borrow stablecoin against a tokenised Treasury bill that never leaves the borrower's account, encumbered by an ATS hold.
+  </Card>
+</Columns>
+
+## Run one
+
+Every template installs with [Scaffold HBAR](/solutions/tools/scaffold-hbar/index), which fetches it from its own branch:
+
+```bash
+npx scaffold-hbar@latest --template hedera-dev/hedera-finance-templates#templates/dvp-settlement
+```
+
+Each page names the branch for its own template, what the app needs in its environment, and roughly what a run costs in testnet HBAR. All of them need Node.js ≥ 22.23.4 on the 22.x line.
+
+<Card title="Get the code" icon="github" href="https://github.com/hedera-dev/hedera-finance-templates">
+  Every template, one branch each, in `hedera-dev/hedera-finance-templates`.
+</Card>

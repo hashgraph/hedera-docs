@@ -2977,7 +2977,8 @@
                     "group": "Built-in Templates",
                     "pages": [
                       "solutions/tools/scaffold-hbar/templates/index",
-                      "solutions/tools/scaffold-hbar/templates/payments-scheduler"
+                      "solutions/tools/scaffold-hbar/templates/payments-scheduler",
+                      "solutions/tools/scaffold-hbar/templates/oracles"
                     ]
                   }
                 ]

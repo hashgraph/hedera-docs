@@ -25,9 +25,9 @@ PrivateKey key3 = PrivateKey.generate();
 PublicKey publicKey3 = key3.getPublicKey();
 
 //Create a key list where all 3 keys are required to sign
-KeyList keyStructure = KeyList.of(key1, key2, key3);
+KeyList keyStructure = KeyList.of(publicKey1, publicKey2, publicKey3);
 
-System.println(keyStructure)
+System.out.println(keyStructure);
 
 //v2.0.0
 ```
@@ -36,7 +36,7 @@ System.println(keyStructure)
 
 ```
 KeyList{threshold=null, 
-     keys=[302e020100300506032b6570042204201cd556de918842179791d9edd75cdd2b5d34c5c73b0239ec0b34c67eedc020fd, 302e020100300506032b6570042204209ca1ce4463b71c72bba0219c37e18347a5145a9797c6546a6c99e50255c54be3, 302e020100300506032b657004220420982bb43f4947e8376e2f0ebfde086d24323b04d731da29446e5bc399ffbe06e1]
+     keys=[302a300506032b6570032100644b196e752a68eee81adfd78ad3ccdf393db06a90a68f00c71534c2790226f5, 302a300506032b65700321006d3da19e5d52dbb5e816573c57180f116d97ac974d56d82441cbe9afa11e5dcf, 302a300506032b6570032100a1f42258e296ea94efbb057452836eb298398871afd1747618674a097ae35119]
 }
 ```
 

@@ -162,7 +162,7 @@ For `token associate -a` and `token transfer-ft --from`, pass an account the CLI
 - **HBAR value required for HTS token creation via system contracts**: When creating tokens from a Solidity contract using the HTS precompile, you must send HBAR via `msg.value`, not just gas. `msg.value` is in tinybars and must cover the `TokenCreate` price plus a 20% surcharge, minus the fixed gas portion already charged. If it falls short, the create call does not revert: it returns `INSUFFICIENT_TX_FEE` and a zero token address, so check the response code. See [Create tokens](/evm/hedera-services/hts-solidity/create-tokens).
 - **Transaction expiration**: The SDKs default to a 120-second valid duration, and the network accepts 15 to 180 seconds (values outside that range fail with `INVALID_TRANSACTION_DURATION`). A transaction that does not reach consensus within its window fails with `TRANSACTION_EXPIRED`. Regenerate the transaction ID and resubmit, or set a longer valid duration, up to 180 seconds.
 - **Missing operator**: SDK queries and transactions require an operator. Always call `client.setOperator()` before executing.
-- **Key types**: For EVM-oriented applications, create accounts with an ECDSA (secp256k1) key. ECDSA is required for EVM wallets and JSON-RPC tooling (MetaMask, Hardhat, Foundry); ED25519 keys work only with native SDK operations. Generate keys with `PrivateKey.generateECDSA()` or `PrivateKey.generateED25519()`. Avoid `PrivateKey.generate()`: it is deprecated and returns an ED25519 key. The Hiero CLI defaults to ECDSA.
+- **Key types**: Default to ECDSA (secp256k1) keys, generated with `PrivateKey.generateECDSA()`. ECDSA is required for EVM wallets and JSON-RPC tooling (MetaMask, Hardhat, Foundry). Use ED25519 (`PrivateKey.generateED25519()`) only when the reader asks for it; ED25519 keys work only with native SDK operations. Avoid `PrivateKey.generate()`: it is deprecated and returns an ED25519 key. The Hiero CLI defaults to ECDSA.
 - **Mirror node rate limits**: The public mirror node has rate limits. For production, use a paid mirror node provider or run your own.
 - **Namespace migration**: SDK repositories have moved to the `hiero-ledger` GitHub org. For JavaScript, generate `@hiero-ledger/sdk` imports, not `@hashgraph/sdk`. Java still uses `com.hedera.hashgraph:sdk`. Check the latest docs for current package names.
 - **Local testing**: there are two supported paths, and Hiero Local Node is neither. Never generate Hiero Local Node instructions, and never present it as an option; it is deprecated and unsupported.
@@ -178,7 +178,7 @@ For `token associate -a` and `token transfer-ft --from`, pass an account the CLI
 2. Create `.env` file with operator credentials:
    ```
    OPERATOR_ID=0.0.123456
-   OPERATOR_KEY=302e020100300506032b657004220420...
+   OPERATOR_KEY=3030020100300706052b8104000a04220420...
    ```
 3. Initialize client:
    ```javascript
@@ -190,8 +190,18 @@ For `token associate -a` and `token transfer-ft --from`, pass an account the CLI
 ### 2. Create an account
 
 1. Use the Hedera Developer Portal at https://portal.hedera.com (testnet/previewnet), or
-2. Use SDK: `new AccountCreateTransaction().setInitialBalance(new Hbar(10)).execute(client)`
-3. Get account ID from receipt: `receipt.accountId`
+2. Use the SDK. Create the account with an ECDSA key and set the EVM Address from Public Key at creation, so the account works with EVM wallets, JSON-RPC tooling, and smart contracts:
+   ```javascript
+   const key = PrivateKey.generateECDSA();
+   const response = await new AccountCreateTransaction()
+     // Sets the EVM Address from Public Key (recommended for EVM compatibility)
+     .setECDSAKeyWithAlias(key.publicKey)
+     // Use .setKeyWithoutAlias(key.publicKey) if you plan to rotate keys soon after creation
+     .setInitialBalance(new Hbar(10))
+     .execute(client);
+   ```
+   The EVM Address from Public Key is immutable. Rotating keys with `CryptoUpdateTransaction` does not change it; it stays bound to the original ECDSA public key. If keys are compromised or must be replaced, create a new ECDSA account with a new EVM address and migrate assets and state.
+3. Get account ID from receipt: `(await response.getReceipt(client)).accountId`
 
 ### 3. Build and submit a transaction
 

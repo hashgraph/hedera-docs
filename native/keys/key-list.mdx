@@ -15,13 +15,13 @@ If all the keys in the key list key structure do not sign, the transaction will 
 
 ```java
 //Generate 3 keys
-PrivateKey key1 = PrivateKey.generate();
+PrivateKey key1 = PrivateKey.generateECDSA();
 PublicKey publicKey1 = key1.getPublicKey();
 
-PrivateKey key2 = PrivateKey.generate();
+PrivateKey key2 = PrivateKey.generateECDSA();
 PublicKey publicKey2 = key2.getPublicKey();
 
-PrivateKey key3 = PrivateKey.generate();
+PrivateKey key3 = PrivateKey.generateECDSA();
 PublicKey publicKey3 = key3.getPublicKey();
 
 //Create a key list where all 3 keys are required to sign
@@ -36,7 +36,7 @@ System.out.println(keyStructure);
 
 ```
 KeyList{threshold=null, 
-     keys=[302a300506032b6570032100644b196e752a68eee81adfd78ad3ccdf393db06a90a68f00c71534c2790226f5, 302a300506032b65700321006d3da19e5d52dbb5e816573c57180f116d97ac974d56d82441cbe9afa11e5dcf, 302a300506032b6570032100a1f42258e296ea94efbb057452836eb298398871afd1747618674a097ae35119]
+     keys=[302d300706052b8104000a03220002e0f9918726802f38bfadbb2e18e6b1c058240c8dbe5ca23c6a31833552951f96, 302d300706052b8104000a032200030fa2c7be28b064818bcd22af2b176d3d3421272ca83357b61f2b8c9a6830b89e, 302d300706052b8104000a03220002dfbd829a2a3cb71dd5363f0f41354be3abe724f9d87402d19fbde47f197cdeeb]
 }
 ```
 
@@ -44,15 +44,15 @@ KeyList{threshold=null,
 
 <Tab title="JavaScript">
 
-```java
+```javascript
 //Generate 3 keys
-const key1 = PrivateKey.generate();
+const key1 = PrivateKey.generateECDSA();
 const publicKey1 = key1.publicKey;
 
-const key2 = PrivateKey.generate();
+const key2 = PrivateKey.generateECDSA();
 const publicKey2 = key2.publicKey;
 
-const key3 = PrivateKey.generate();
+const key3 = PrivateKey.generateECDSA();
 const publicKey3 = key3.publicKey;
 
 //Create a list of the keys
@@ -71,31 +71,31 @@ const keys = new KeyList(publicKeyList);
 
 <Tab title="Go">
 
-```java
+```go
 //Generate 3 keys
-key1, err := hedera.GeneratePrivateKey()
+key1, err := hedera.PrivateKeyGenerateEcdsa()
 
 if err != nil {
     panic(err)
 }
 
-publicKey1, err := key1.PublicKey()
+publicKey1 := key1.PublicKey()
 
-key2, err := hedera.GeneratePrivateKey()
-
-if err != nil {
-    panic(err)
-}
-
-publicKey2, err := key2.PublicKey()
-
-key3, err := hedera.GeneratePrivateKey()
+key2, err := hedera.PrivateKeyGenerateEcdsa()
 
 if err != nil {
     panic(err)
 }
 
-publicKey3, err := key3.PublicKey()
+publicKey2 := key2.PublicKey()
+
+key3, err := hedera.PrivateKeyGenerateEcdsa()
+
+if err != nil {
+    panic(err)
+}
+
+publicKey3 := key3.PublicKey()
 
 //Create a key list where all 3 keys are required to sign
 keys := make([]hedera.PublicKey, 3)
@@ -116,7 +116,16 @@ fmt.Printf("The key list is %v\n", keyStructure)
 <Tab title="Rust">
 
 ```rust
-let key_list = KeyList::new()
+// Generate 3 keys
+let key1 = PrivateKey::generate_ecdsa();
+let key2 = PrivateKey::generate_ecdsa();
+let key3 = PrivateKey::generate_ecdsa();
+
+// Create a key list where all 3 keys are required to sign
+let key_list = KeyList {
+    keys: vec![key1.public_key().into(), key2.public_key().into(), key3.public_key().into()],
+    threshold: None,
+};
 
 println!("The key list is {:?}", key_list);
 

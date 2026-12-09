@@ -1,47 +1,44 @@
 ---
 title: "Recover keys from a mnemonic phrase"
-description: "Recover a private key from a 12 or 24-word mnemonic phrase with the SDK, with or without a passphrase, using PrivateKey.fromMnemonic()."
+description: "Recover an ECDSA private key from a 12 or 24-word mnemonic phrase with the SDK, with or without a passphrase, using toStandardECDSAsecp256k1PrivateKey()."
 ---
 
 
 Recover private keys from a mnemonic phrase.
 
-<table><thead><tr><th></th><th></th><th></th></tr></thead><tbody><tr><td><strong>Method</strong></td><td><strong>Type</strong></td><td><strong>Description</strong></td></tr><tr><td><code>PrivateKey.fromMnemonic(&#x3C;mnemonic>)</code></td><td>Mnemonic</td><td>Recover a private key from a mnemonic phrase compatible with the iOS and Android wallets</td></tr><tr><td><code>PrivateKey.fromMnemonic(&#x3C;mnemonic, passphrase>)</code></td><td>Mnemonic. String</td><td>Recover a private key from a generated mnemonic phrase and a passphrase</td></tr></tbody></table>
+| **Method** | **Type** | **Description** |
+| --- | --- | --- |
+| `<mnemonic>.toStandardECDSAsecp256k1PrivateKey(<passphrase>, <index>)` | String, int | Recovers the ECDSA (secp256k1) private key at `<index>` from the mnemonic phrase. Pass `""` as the passphrase if the mnemonic has none. |
 
 <CodeGroup>
 
 ```java Java
-//Use the mnemonic to recover the private key
-PrivateKey privateKey = PrivateKey.fromMnemonic(mnemonic);
-PublicKey publicKey = privateKey.publicKey();
-
-//v2.0.0
+//Recover the ECDSA private key at index 0
+PrivateKey privateKey = mnemonic.toStandardECDSAsecp256k1PrivateKey("", 0);
+PublicKey publicKey = privateKey.getPublicKey();
 ```
 
 
-```java JavaScript
-//Use a recovered mnemonic to recover the private key
+```javascript JavaScript
+//Recover the ECDSA private key at index 0
 const recoveredMnemonic = await Mnemonic.fromString(mnemonic.toString());
-const privateKey = await recoveredMnemonic.toPrivateKey();
-
-//v2.0.5
+const privateKey = await recoveredMnemonic.toStandardECDSAsecp256k1PrivateKey("", 0);
+const publicKey = privateKey.publicKey;
 ```
 
 
-```java Go
-recoveredKey, err := hedera.PrivateKeyFromMnemonic(mnemonic, "")
-publicKey := recoveredKey.PublicKey()
+```go Go
+//Recover the ECDSA private key at index 0
+privateKey, err := mnemonic.ToStandardECDSAsecp256k1PrivateKey("", 0)
+if err != nil {
+    panic(err)
+}
 
-//v2.0.0
-```
-
-
-```rust Rust
-// Recover private key from mnemonic phrase with passphrase
-let private_key = PrivateKey::from_mnemonic_with_passphrase(&mnemonic, "passphrase")?;
-let public_key = private_key.public_key();
-
-// v0.34.0
+publicKey := privateKey.PublicKey()
 ```
 
 </CodeGroup>
+
+<Note>
+The Rust SDK does not support recovering ECDSA keys from a mnemonic phrase.
+</Note>

@@ -41,7 +41,7 @@ console.log("evm address = " + publicKey.toEvmAddress());
 
 
 ```go Go
-privateKey, err := hedera.GenerateEcdsaPrivateKey()
+privateKey, err := hedera.PrivateKeyGenerateEcdsa()
 if err != nil {
     panic(err)
 }
@@ -56,7 +56,7 @@ fmt.Printf("evm address = %v\n", publicKey.ToEvmAddress())
 
 ```rust Rust
 // Generate ECDSA key pair
-let private_key = PrivateKey::generate_ecdsa()?;
+let private_key = PrivateKey::generate_ecdsa();
 let public_key = private_key.public_key();
 
 println!("private key = {:?}", private_key);
@@ -124,7 +124,7 @@ console.log("public key = " + publicKey);
 
 
 ```go Go
-privateKey, err := hedera.GenerateEd25519PrivateKey()
+privateKey, err := hedera.PrivateKeyGenerateEd25519()
 if err != nil {
     panic(err)
 }
@@ -138,14 +138,7 @@ fmt.Printf("public key = %v\n", publicKey)
 
 ```rust Rust
 // Generate ED25519 key pair
-let private_key = PrivateKey::generate_ed25519()?;
-let public_key = private_key.public_key();
-
-println!("private key = {:?}", private_key);
-println!("public key = {:?}", public_key);
-
-// Generate ECDSA key pair
-let private_key = PrivateKey::generate_ecdsa()?;
+let private_key = PrivateKey::generate_ed25519();
 let public_key = private_key.public_key();
 
 println!("private key = {:?}", private_key);

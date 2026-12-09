@@ -4,7 +4,7 @@ description: "Create a threshold key with the SDK that requires a set number of 
 ---
 
 
-Create a key structure that requires the defined threshold value to sign. A threshold key can contain a [Ed25519](/native/keys/generate-key-pair#ed25519) or [ECDSA](/native/keys/generate-key-pair#ecdsa-secp256k1) (secp256k1\_)\_ key type. You can use either the public key or the private key to create the key structure. If the threshold requirement is not met when signing transactions, the network will return an "INVALID\_SIGNATURE" error.
+Create a key structure that requires the defined threshold value to sign. A threshold key can contain a [Ed25519](/native/keys/generate-key-pair#ed25519) or [ECDSA](/native/keys/generate-key-pair#ecdsa-secp256k1) (secp256k1\_)\_ key type. You can use either the public key or the private key to create the key structure. If the threshold requirement is not met when signing transactions, the network will return an "INVALID\_SIGNATURE" error. The examples below use ECDSA keys.
 
 | **Method**                                | **Type** | **Description**                                                                                    |
 | ----------------------------------------- | -------- | -------------------------------------------------------------------------------------------------- |
@@ -13,13 +13,13 @@ Create a key structure that requires the defined threshold value to sign. A thre
 <CodeGroup>
 ```java Java expandable
 //Generate 3 keys
-PrivateKey key1 = PrivateKey.generate();
+PrivateKey key1 = PrivateKey.generateECDSA();
 PublicKey publicKey1 = key1.getPublicKey();
 
-PrivateKey key2 = PrivateKey.generate();
+PrivateKey key2 = PrivateKey.generateECDSA();
 PublicKey publicKey2 = key2.getPublicKey();
 
-PrivateKey key3 = PrivateKey.generate();
+PrivateKey key3 = PrivateKey.generateECDSA();
 PublicKey publicKey3 = key3.getPublicKey();
 
 PublicKey[] keys = new PublicKey[3];
@@ -44,8 +44,8 @@ System.out.println("The 1/3 threshold key structure" +thresholdKey);
 // Generate our key lists
 const privateKeyList = [];
 const publicKeyList = [];
-for (let i = 0; i < 4; i += 1) {
-     const privateKey = PrivateKey.generate();
+for (let i = 0; i < 3; i += 1) {
+     const privateKey = PrivateKey.generateECDSA();
      const publicKey = privateKey.publicKey;
      privateKeyList.push(privateKey);
      publicKeyList.push(publicKey);
@@ -63,7 +63,7 @@ console.log("The 1/3 threshold key structure" +thresholdKey);
 
 ```go Go expandable
 //Generate 3 keys
-key1, err := hedera.GeneratePrivateKey()
+key1, err := hedera.PrivateKeyGenerateEcdsa()
 
 if err != nil {
     panic(err)
@@ -71,7 +71,7 @@ if err != nil {
 
 publicKey1 := key1.PublicKey()
 
-key2, err := hedera.GeneratePrivateKey()
+key2, err := hedera.PrivateKeyGenerateEcdsa()
 
 if err != nil {
     panic(err)
@@ -79,7 +79,7 @@ if err != nil {
 
 publicKey2:= key2.PublicKey()
 
-key3, err := hedera.GeneratePrivateKey()
+key3, err := hedera.PrivateKeyGenerateEcdsa()
 
 if err != nil {
    panic(err)
@@ -106,8 +106,8 @@ fmt.Printf("The 1/3 threshold key structure %v\n", thresholdKey)
 
 ```rust Rust
 // Generate 2 keys
-let key1 = PrivateKey::generate_ed25519();
-let key2 = PrivateKey::generate_ed25519();
+let key1 = PrivateKey::generate_ecdsa();
+let key2 = PrivateKey::generate_ecdsa();
 
 // Create a threshold key that requires 1 out of 2 keys to sign
 let threshold_key = KeyList {
@@ -129,10 +129,10 @@ println!("The 1/2 threshold key structure {:?}", threshold_key);
 KeyList{threshold=1,  
 keys=[
 
-302a300506032b6570032100844610cebfe593c4967e3ddf3dc40757d43fd540efc51271d9d199d0b65f3880, 
+302d300706052b8104000a03220002c55fc78dd5f0ec1da4a6143edb2cec052aa325a10bb639b4ae706b4289a93344, 
 
-302a300506032b657003210062f74a8c54e5b11207d88004996b87e327eb46cb493daf994e345c4c9fb916f2, 
+302d300706052b8104000a03220003ac7817c2fd0545bbca92ef4bfda7f1860bd9f4da165e8e451c54eedfb43f224b, 
 
-302a300506032b65700321009a85cac38603e2e0ca9d69453369c6cc5318ad973c248aae67bc28eeb6c2f485]  
+302d300706052b8104000a032200027be7f704d22af802ace026afcb7226068e50936e771887f3980b19632979103a]  
 }
 ```

@@ -1,0 +1,216 @@
+---
+title: "Tokenize Subscriptions"
+description: "Subscriptions such as a gym membership or a streaming plan as HTS NFTs. Owners rent unused days to others through HBAR escrow, or sell the subscription at a fixed price or by auction, with a royalty to the provider."
+---
+
+Turn a subscription into a Hedera Token Service (HTS) NFT that its owner can rent out or sell. A renter books days the owner won't use and pays in HBAR, held in escrow until the booking starts. A buyer takes over the whole subscription at a fixed price or through a three-day auction. On every rental and sale, 5% goes to the subscription's provider and 5% to the marketplace.
+
+<Card title="Get the code" icon="github" href="https://github.com/hedera-dev/scaffold-hbar/tree/templates/tokenize-subscriptions">
+  `npx scaffold-hbar@latest --template tokenize-subscriptions`
+</Card>
+
+<Warning>
+The template's contracts, frontend and tooling are experimental and have not been audited. Do not use them in production without your own security review.
+</Warning>
+
+## Overview
+
+A subscription is a right to a service between two dates. The template stores that right as an NFT serial in one HTS collection, and keeps the details (provider, tier, start and end dates) on chain next to it. Two marketplace contracts trade on top of the NFT:
+
+* **Rentals** leave the NFT with its owner. A booking records who may use the subscription on which days, and `userOf(serial)` returns the current renter, which is what a provider would check at the door.
+* **Sales** move the NFT. The sales contract transfers it to the buyer and pays the seller, the provider and the marketplace in the same transaction.
+
+```text
+                      ┌─▶ SubscriptionMarketplace       availability windows, bookings,
+SubscriptionNFT ──────┤   (rentals)                      HBAR escrow, userOf(serial)
+(HTS collection,      │
+ subscription data)   └─▶ SubscriptionSalesMarketplace  fixed-price listings, 3-day auctions;
+                          (sales)                        asks the rental contract for future bookings
+```
+
+| Component | Technology |
+| - | - |
+| NFT | One HTS non-fungible collection, created and minted through the HTS system contract at `0x167` |
+| Subscription data | Provider, tier, dates and royalty address, stored per serial in `SubscriptionNFT` |
+| Rentals | `SubscriptionMarketplace`: day-aligned availability windows, bookings paid into escrow |
+| Sales | `SubscriptionSalesMarketplace`: fixed price or English auction, through the collection's ERC-721 interface |
+| Fees | 5% provider royalty and 5% marketplace fee, paid by the marketplace contracts |
+| Contracts | Hardhat, with `hardhat-deploy` |
+| Frontend | Next.js pages: mint, rentals, sales, my subscriptions, my bookings |
+| Network | Hedera testnet |
+
+## Prerequisites
+
+* Node.js 22.23.4 or later on the 22.x line, Yarn, and Git
+* A Hedera testnet account with an **ECDSA** key, from the [Hedera Portal](https://portal.hedera.com), with about 50 HBAR. It deploys the contracts and creates the collection.
+* A second testnet account to rent and buy with, so the flows have two sides
+* MetaMask or HashPack holding both accounts
+
+<Info>
+Minting and buying send the NFT to your account, and the template never associates the token first. That works when the account has free [automatic token association](/learn/core-concepts/accounts/account-properties#automatic-token-associations) slots: accounts created by sending HBAR to an EVM address, as the Portal and MetaMask flows do, have unlimited slots. An account with no free slots has to associate the collection before it can receive a serial.
+</Info>
+
+## Project structure
+
+```text
+packages/hardhat/
+  contracts/SubscriptionNFT.sol                 creates the collection, mints, stores subscription data
+  contracts/SubscriptionMarketplace.sol         rentals: availability, bookings, escrow, userOf
+  contracts/SubscriptionSalesMarketplace.sol    sales: fixed price, auctions, fees
+  deploy/03–05_*.ts                             hardhat-deploy scripts, one per contract
+  scripts/createCollection.ts                   creates the HTS collection once, after deploy
+  scripts/testFullFlow.ts                       mints, lists and books from the CLI
+  tasks/salesTasks.ts                           sales:* Hardhat tasks
+  test/                                         unit tests against a mock HTS
+
+packages/nextjs/
+  app/mint, app/my-subscriptions                mint; list for rent or for sale
+  app/marketplace, app/my-bookings              browse and book rentals; cancel or claim payouts
+  app/sales                                     browse, buy, bid and settle
+  utils/hedera/valueConversion.ts               tinybar and wei conversion
+```
+
+## Deploy
+
+Create the project, import the deploying account and deploy the three contracts:
+
+```bash
+npx scaffold-hbar@latest --template tokenize-subscriptions
+cd <project>
+yarn hardhat:account:import    # or yarn hardhat:account:generate, then fund it
+
+yarn hardhat:test              # unit tests against a mock HTS
+yarn hardhat:deploy --network hederaTestnet
+```
+
+On testnet the deploys used about 1.48M (`SubscriptionNFT`), 2.29M (`SubscriptionMarketplace`) and 2.13M (`SubscriptionSalesMarketplace`) gas. Addresses go to `packages/hardhat/deployments/hederaTestnet/` and `packages/nextjs/contracts/deployedContracts.ts`.
+
+Then create the collection. Run it from `packages/hardhat`, where the script finds the deployer key:
+
+```bash
+cd packages/hardhat
+npx ts-node scripts/createCollection.ts
+cd ../..
+```
+
+The script calls `createCollection` with 40 HBAR attached. HTS keeps the creation fee, about 25 HBAR on testnet in December 2026, and the contract returns the rest to you. The collection's treasury, supply key and auto-renew account are all the `SubscriptionNFT` contract, so only it can mint.
+
+**You should see** `✅ HTS Collection created at: 0x…`. Then start the app:
+
+```bash
+yarn next:dev    # http://localhost:3000
+```
+
+## Mint a subscription
+
+On **Mint**, enter a provider name, a service tier and the subscription's dates, then press **Mint Subscription NFT**. Under the hood:
+
+```solidity
+function mintSubscription(
+    address providerAddress,
+    string calldata provider,
+    string calldata serviceTier,
+    uint256 startDate,
+    uint256 endDate
+) external returns (int64 serialNumber);
+```
+
+`SubscriptionNFT` mints a serial with `"<provider> - <tier>"` as its HTS metadata (at most 100 bytes), transfers it to you, and stores the full subscription data against the serial. `providerAddress` is where royalties go. The page fills in your own address unless you tick **Use different provider address for royalties**.
+
+On testnet the first mint on a new collection used 1.19M gas and later mints about 0.49M.
+
+## Rent out unused days
+
+### List availability
+
+On **My Subscriptions**, press **Create Rental** on a subscription and enter an availability window: a start date, an end date and a price per day in HBAR. The window must lie inside the subscription's dates and must not overlap another active window for the same serial. Dates are whole UTC days, and the end date is exclusive.
+
+```solidity
+function createAvailability(int64 serialNumber, uint256 windowStart, uint256 windowEnd, uint256 pricePerDay)
+    external returns (uint256 availabilityId);
+```
+
+Only the serial's current owner can list it. On testnet this used about 0.22M gas.
+
+### Book
+
+With the second account, open the listing under **Rentals**, pick a start date and a number of days, and press **Book for … HBAR**. The payment must equal the price per day times the number of days exactly; the contract holds it in escrow and records the booking.
+
+```solidity
+function book(uint256 availabilityId, uint256 startDate, uint256 numberOfDays)
+    external payable returns (uint256 bookingId);
+```
+
+<Note>
+Inside a contract, `msg.value` on Hedera is in **tinybars** (8 decimals), while JSON-RPC transactions send **wei** (18 decimals). The template stores prices in tinybars and the page multiplies by 10<sup>10</sup> when it sends a payment. A price set in wei fails with `IncorrectPayment`.
+</Note>
+
+From the booking's first day until its end, `userOf(serial)` returns the renter; before and after, it returns the zero address. The NFT never leaves the owner.
+
+### Cancel or claim
+
+Before the booking starts, the renter can press **Cancel** on **My Bookings** and get the full payment back. Once it has started, the owner presses **Claim Payout** on **My Bookings**, and the escrow is split:
+
+| Share | Goes to |
+| - | - |
+| 90% | The subscription's current owner |
+| 5% | The provider address stored with the subscription |
+| 5% | The marketplace, withdrawn later by its owner |
+
+On testnet a 1-day booking at 1 HBAR used about 0.32M gas and recorded 0.90 HBAR for the owner, 0.05 for the provider and 0.05 for the marketplace.
+
+## Sell a subscription
+
+### List
+
+On **My Subscriptions**, press **List for Sale** on a subscription. The sales contract moves the NFT through the collection's ERC-721 interface, so the page first asks you to **Approve Marketplace**; on testnet that approval used about 0.73M gas. Then pick:
+
+* **Fixed Price**: an asking price the buyer pays exactly.
+* **Auction (3 days)**: a reserve price. Each new bid must beat the last by at least 1%, and the previous bidder is refunded in the same transaction.
+
+Both take an **Effective Start Date**, the day the buyer can start using the subscription. A subscription with a booking that hasn't ended yet can't be listed (`HasActiveFutureBookings`), so a sale never takes days a renter has paid for.
+
+### Buy, or settle an auction
+
+The buyer opens a fixed-price listing under **Sales** and presses **Buy for … HBAR**. When an auction ends, the winner or the seller presses **Settle Auction**. Either way the contract transfers the NFT to the buyer and pays out in one transaction: 90% to the seller, 5% to the provider, 5% held as the marketplace fee.
+
+On testnet a 10 HBAR fixed-price sale used about 0.82M gas and paid the seller 9.0 HBAR and the provider 0.5 HBAR; the contract kept 0.5 HBAR in fees.
+
+If an auction can't be settled (the seller moved the NFT or revoked approval, or the winner's account can't receive it), the winner can press **Reclaim Bid** one day after the auction ended and get the bid back. The seller can't cancel an auction that has bids, so without this the bid would stay in the contract.
+
+## Try the flow from the CLI
+
+`scripts/testFullFlow.ts` mints a subscription, lists 14 days at 1 HBAR a day, books 3 of them starting 10 days out, and reads `userOf`, all from the deployer account. It reads the contract addresses from `deployments/hederaTestnet/`:
+
+```bash
+cd packages/hardhat
+npx ts-node scripts/testFullFlow.ts
+```
+
+The sales contract has Hardhat tasks for the same steps, such as `sales:list-fixed`, `sales:buy` and `sales:info`.
+
+## What this template simplifies
+
+* **Anyone can mint any subscription.** `mintSubscription` takes the provider name, tier and dates on trust. A real deployment would have the provider mint, or sign what it issues, so a token proves the subscription exists.
+* **The rental is a record, not access.** `userOf` says who booked today; nothing stops the owner from using the subscription too. The provider's own system has to check `userOf` and honor it.
+* **Royalties only through these contracts.** The collection has no HTS [royalty fee](/learn/core-concepts/tokens/custom-fees); the 5% is paid by the marketplace contracts. A direct transfer of the NFT pays nothing. HTS royalty fees would make every exchange pay it.
+* **The owner can move the NFT under a booking.** A transfer outside the sales contract isn't blocked by future bookings, and the payout for a booking goes to whoever owns the serial when it is claimed.
+* **Lists that only grow.** Booking, listing and `userOf` loop over every booking and window a serial has ever had, so their gas grows with its history.
+* **Testnet only.** The deploy scripts and pages target Hedera testnet.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="HTS system contract" icon="coins" href="/evm/hedera-services/system-contracts/hts">
+    Creating, minting and transferring HTS tokens from Solidity.
+  </Card>
+  <Card title="Custom fees" icon="percent" href="/learn/core-concepts/tokens/custom-fees">
+    Royalty and fixed fees that HTS charges on every transfer.
+  </Card>
+  <Card title="Payments Scheduler" icon="clock" href="/solutions/tools/scaffold-hbar/templates/payments-scheduler">
+    A vault that runs a strategy on a schedule, such as renewing a subscription.
+  </Card>
+  <Card title="Built-in Templates" icon="layer-group" href="/solutions/tools/scaffold-hbar/templates/index">
+    The other templates that ship with Scaffold HBAR.
+  </Card>
+</CardGroup>

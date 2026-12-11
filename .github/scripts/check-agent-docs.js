@@ -807,7 +807,7 @@ function main() {
   );
 
   if (process.env.GITHUB_STEP_SUMMARY) {
-    const esc = (s) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+    const esc = (s) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
     const md = [
       '## Agent docs drift check',
       '',

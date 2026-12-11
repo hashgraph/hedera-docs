@@ -139,6 +139,10 @@
       "destination": "/solutions/finance/regulated-token"
     },
     {
+      "source": "/hedera/solutions/finance/regulated-token",
+      "destination": "/solutions/finance/regulated-token"
+    },
+    {
       "source": "/solutions/tokenization/stablecoin",
       "destination": "/solutions/tokenization/stablecoin/core-concepts"
     },
@@ -1107,6 +1111,34 @@
       "destination": "/reference/rest-api"
     },
     {
+      "source": "/guides/docs/mirror-node-api/rest-api",
+      "destination": "/reference/rest-api"
+    },
+    {
+      "source": "/guides/docs/release-notes/services",
+      "destination": "/networks/release-notes/services"
+    },
+    {
+      "source": "/guides/docs/sdks",
+      "destination": "/native/fundamentals"
+    },
+    {
+      "source": "/guides/core-concepts/accounts",
+      "destination": "/learn/core-concepts/accounts"
+    },
+    {
+      "source": "/guides/mainnet/fees/transaction-records",
+      "destination": "/networks/mainnet/transaction-records"
+    },
+    {
+      "source": "/guides/mainnet/mainnet-nodes/node-requirements",
+      "destination": "/operators/consensus-node/requirements"
+    },
+    {
+      "source": "/guides/mirrornet/hedera-mirror-node",
+      "destination": "/operators/mirror-node"
+    },
+    {
       "source": "/guides",
       "destination": "/"
     },
@@ -1136,6 +1168,14 @@
     },
     {
       "source": "/hedera-transaction-tool-v2",
+      "destination": "https://transactiontool.hedera.com"
+    },
+    {
+      "source": "/hedera-transaction-tool-demo/:slug*",
+      "destination": "https://transactiontool.hedera.com"
+    },
+    {
+      "source": "/hedera-transaction-tool-demo",
       "destination": "https://transactiontool.hedera.com"
     },
     {
@@ -2193,6 +2233,86 @@
     {
       "source": "/hedera/readme",
       "destination": "/learn"
+    },
+    {
+      "source": "/hedera/readme/tutorials/more-tutorials/schedule-your-first-transaction",
+      "destination": "/native/tutorials/scheduled/schedule-first"
+    },
+    {
+      "source": "/hedera/readme/tutorials/consensus/submit-your-first-message",
+      "destination": "/native/tutorials/consensus/submit-first-message"
+    },
+    {
+      "source": "/hedera/docs/sdks",
+      "destination": "/native/fundamentals"
+    },
+    {
+      "source": "/hedera/docs/sdks/client",
+      "destination": "/native/fundamentals/client"
+    },
+    {
+      "source": "/hedera/docs/hedera-api/miscellaneous/systemdelete",
+      "destination": "/reference/protobuf/miscellaneous/systemdelete"
+    },
+    {
+      "source": "/hedera/~/changes/YoyS3ew14bX0LGUlAIwr/sdks-and-apis/sdks",
+      "destination": "/native/fundamentals"
+    },
+    {
+      "source": "/hedera/~/changes/lr5O6Fn08H5QX8C1nrBH/tutorials/token/create-and-transfer-your-first-fungible-token",
+      "destination": "/native/tutorials/tokens/create-transfer-fungible"
+    },
+    {
+      "source": "/hedera/~/changes/2881/core-concepts/smart-contracts/understanding-hederas-evm-differences-and-compatibility/for-evm-developers-migrating-to-hedera/token-management-with-hedera-token-service",
+      "destination": "/evm/differences/tooling-compatibility"
+    },
+    {
+      "source": "/hedera/~/changes/2882/sdks-and-apis/sdks/queries",
+      "destination": "/native/queries"
+    },
+    {
+      "source": "/hedera/~/changes/2882/tutorials/token/create-your-first-frictionless-airdrop-campaign",
+      "destination": "/native/tutorials/tokens/airdrop-campaign"
+    },
+    {
+      "source": "/hedera/~/changes/2882/sdks-and-apis/sdks/token-service/token-id",
+      "destination": "/native/tokens/token-id"
+    },
+    {
+      "source": "/hedera/~/changes/lr5O6Fn08H5QX8C1nrBH/tutorials/smart-contracts/send-and-receive-hbar-using-solidity-smart-contracts",
+      "destination": "/evm/tutorials/intermediate/send-receive-hbar"
+    },
+    {
+      "source": "/hedera/~/changes/0neR9CrVoYIRFQ9LrUSD/networks/release-notes/services",
+      "destination": "/networks/release-notes/services"
+    },
+    {
+      "source": "/networks/release-notes/services.79",
+      "destination": "/networks/release-notes/services"
+    },
+    {
+      "source": "/learn/core-concepts/smart-contracts/verifying-smart-contracts-beta",
+      "destination": "/evm/development/verifying"
+    },
+    {
+      "source": "/native/tokens/enable-kyc-account-flag",
+      "destination": "/native/tokens/enable-kyc"
+    },
+    {
+      "source": "/native/readme-1/disable-kyc-account-flag",
+      "destination": "/native/tokens/disable-kyc"
+    },
+    {
+      "source": "/solutions/ai-studio-on-hedera/hedera-ai-agent-kit/hedera-agent-kit-py/plugins",
+      "destination": "/solutions/ai/agent-kit/python/plugins"
+    },
+    {
+      "source": "/solutions/ai-studio-on-hedera/elizaos-plugin-for-hedera",
+      "destination": "/solutions/ai/elizaos"
+    },
+    {
+      "source": "/reference/rest-api/token",
+      "destination": "/reference/rest-api/tokens"
     }
   ],
   "navigation": {

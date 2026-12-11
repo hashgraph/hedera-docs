@@ -1,0 +1,207 @@
+---
+title: "x402 Pay-Per-Use"
+description: "A file marketplace where private downloads answer 402 Payment Required and are paid in HBAR from HashPack, settled on Hedera by a self-hosted x402 facilitator."
+---
+
+Sell files per download with [x402](/solutions/ai/x402/index). A seller uploads a file to private storage and lists it on chain with a price in HBAR. A buyer who asks for a private file gets `402 Payment Required`, signs an HBAR transfer in HashPack, and receives a short-lived download link once the transfer settles on Hedera. A script can pay the same way, with no browser.
+
+<Card title="Get the code" icon="github" href="https://github.com/hedera-dev/scaffold-hbar/tree/templates/x402-pay-per-use">
+  `npx scaffold-hbar@latest --template x402-pay-per-use`
+</Card>
+
+<Warning>
+The template's contracts, frontend, facilitator and tooling are experimental and have not been audited. Do not use them in production without your own security review.
+</Warning>
+
+## Overview
+
+Four pieces run together. The files sit in a private MinIO bucket that nobody can read anonymously. `FileRegistry` on Hedera holds each file's metadata: owner, price, visibility and the account that gets paid. The Next.js app is the x402 resource server: it hands out upload and download links. The facilitator checks and submits payments.
+
+```text
+ Browser (HashPack)            Next.js resource server         Facilitator (:4020)        Hedera
+ ──────────────────            ───────────────────────         ───────────────────        ──────
+ GET  /download  ────────────▶ reads FileRegistry
+                 ◀── 402 + PAYMENT-REQUIRED (price, payTo, feePayer)
+ partially signs an HBAR
+ TransferTransaction
+ GET  /download  ────────────▶ POST /verify ─────────────────▶ transfer shape,
+   + PAYMENT-SIGNATURE                                         buyer's balance
+                               POST /settle ─────────────────▶ co-signs as fee payer ───▶ transfer
+                 ◀── 200 + download URL + PAYMENT-RESPONSE     waits for SUCCESS ◀────── receipt
+```
+
+| Component | Technology |
+| - | - |
+| Storage | MinIO, a private S3-compatible bucket, run with Docker |
+| Registry | `FileRegistry`, a plain EVM contract on Hedera deployed with Hardhat |
+| Resource server | Next.js API routes: list, upload link, and the x402-gated download |
+| Facilitator | A self-hosted service built on `@x402/hedera`, run with Docker on port 4020 |
+| Wallet | HashPack through Reown AppKit, on the native `hedera` WalletConnect namespace |
+| Payment | A native HBAR `TransferTransaction`, signed by the buyer, fee paid by the facilitator |
+| Network | Hedera testnet |
+
+## Prerequisites
+
+* Node.js 22.23.4 or later on the 22.x line, Yarn, and Git
+* Docker, for MinIO and the facilitator
+* HashPack. The template supports no other wallet: MetaMask and the burner wallet can't sign the native Hedera transactions it uses.
+* Hedera testnet accounts with **ECDSA** keys, from the [Hedera Portal](https://portal.hedera.com):
+  * a deployer, with about 10 HBAR
+  * a facilitator account, with a few HBAR for network fees. The README suggests one used only for this.
+  * a seller and a buyer in HashPack. The buyer needs HBAR for each download.
+
+## Project structure
+
+```text
+packages/hardhat/
+  contracts/FileRegistry.sol          file metadata: owner, price, visibility, payTo
+  deploy/00_deploy_file_registry.ts   deploys, then resolves the native contract id
+  test/                               unit tests
+
+packages/nextjs/
+  app/api/files/                      list, upload link, x402-gated download
+  app/files/                          marketplace, upload page, file page
+  services/x402/                      x402 resource server and browser client
+  scripts/x402-buy.ts                 pays for a file from the command line
+
+facilitator/src/server.ts             /supported, /verify, /settle
+docker-compose.yml                    MinIO, bucket setup, facilitator
+```
+
+## Set up and deploy
+
+Create the project and copy the environment files:
+
+```bash
+npx scaffold-hbar@latest --template x402-pay-per-use
+cd <project>
+cp .env.example .env
+cp packages/nextjs/.env.example packages/nextjs/.env
+```
+
+In the root `.env`, set the facilitator's account:
+
+```dotenv
+FACILITATOR_ACCOUNT_ID=0.0.xxxxxx
+FACILITATOR_PRIVATE_KEY=0x...
+```
+
+The facilitator needs the key because a Hedera x402 payment is a native transfer. HashPack signs the buyer's side, but someone has to add the fee payer's signature, pay the network fee and submit the transaction. The key stays in the facilitator container. The Next.js app only calls `FACILITATOR_URL` and never sees it.
+
+In `packages/nextjs/.env`, set `NEXT_PUBLIC_WALLET_CONNECT_PROJECT_ID` to a project ID from [Reown](https://cloud.reown.com). Then deploy the registry:
+
+```bash
+yarn hardhat:account:import    # or yarn hardhat:account:generate, then fund it
+yarn hardhat:test
+yarn hardhat:deploy --network hederaTestnet
+```
+
+On testnet the deploy used about 1.48M gas. The script also looks up the contract's native ID (`0.0.x`) on the mirror node and writes it to `packages/nextjs/contracts/deployedContracts.ts` next to the EVM address. HashPack needs the native ID to call the contract.
+
+Start MinIO and the facilitator, check the facilitator, and start the app:
+
+```bash
+yarn infra:up
+curl -s localhost:4020/health
+yarn next:dev    # http://localhost:3000
+```
+
+**You should see** `{"status":"ok","network":"hedera:testnet","feePayer":"0.0.xxxxxx"}` with your facilitator account. `minio-init` creates the `x402-files` bucket with anonymous access off, so a direct request for a file returns `403`.
+
+## Upload a file
+
+Connect HashPack with the seller account and open **Upload**. Choose a **File**, a **Display name**, and a **Visibility**: **Public** (anyone can download for free) or **Private** (buyers pay per download). For a private file, set a **Price per download (HBAR)**. Leave **Payout account (receives payments)** empty to be paid to the connected account. Press **Upload & register**.
+
+1. The page asks `POST /api/files/upload` for a presigned upload link, valid for 5 minutes, and sends the bytes straight to MinIO. They never pass through the Next.js server.
+2. The browser computes the file's SHA-256.
+3. HashPack signs a `ContractExecuteTransaction` that calls `registerFile`:
+
+```solidity
+function registerFile(
+    string calldata objectKey,
+    string calldata payToAccountId,
+    uint256 priceTinybar,
+    bool isPublic,
+    bytes32 contentHash,
+    string calldata name,
+    string calldata mimeType
+) external returns (bytes32 fileId);
+```
+
+The file ID is derived from the owner and the object key, so the same owner can't register the same object twice. Prices are stored in tinybars. `payToAccountId` must be a native account ID (`0.0.x`), not an EVM address: the facilitator refuses aliases, because paying an alias that has no account yet would create one at the fee payer's expense.
+
+On testnet `registerFile` used about 0.29–0.30M gas and cost about 0.55 HBAR. The page sends every contract call with a 3M gas limit, and Hedera charges for at least 80% of the limit, whatever the call uses.
+
+**Marketplace** lists the files with `getFileCount()` and `getFiles(offset, limit)` and refreshes every 10 seconds. It doesn't scan `FileRegistered` events, because Hedera's JSON-RPC relay only serves logs from a 7-day window.
+
+## Download a file
+
+### Public
+
+**Download (free)** calls `GET /api/files/<fileId>/download`, which returns a presigned link to the object, valid for 60 seconds. No payment is involved.
+
+### Private
+
+With the buyer account connected, open the file and press **Pay … HBAR & download**:
+
+1. The first request returns `402 Payment Required`. The challenge, in the `PAYMENT-REQUIRED` header and the body, names the `exact` scheme on `hedera:testnet`, the price in tinybars, the seller's `payTo` account and the facilitator's fee payer.
+2. The x402 client builds an HBAR `TransferTransaction` from the buyer to `payTo`, with the facilitator as fee payer, and HashPack partially signs it.
+3. The page retries with the signed transfer in `PAYMENT-SIGNATURE`. The server asks the facilitator to verify it: the transaction must be a plain transfer of exactly the price to `payTo`, with the facilitator as fee payer moving no funds of its own, and the buyer must have the balance to cover it. Then it asks the facilitator to settle. The facilitator adds its signature and submits the transfer, the network checks both signatures, and the facilitator waits for a `SUCCESS` receipt.
+4. Only then does the server return a 60-second download link, with the settlement in a `PAYMENT-RESPONSE` header. The page starts the download and shows `Settled · tx …`.
+
+On testnet a 1 HBAR download settled in about 2 seconds. The buyer was debited exactly 1 HBAR, and the facilitator paid the 0.0043 HBAR transaction fee.
+
+<Note>
+The facilitator reads the buyer's balance from the [mirror node](/learn/core-concepts/mirror-nodes). `AccountBalanceQuery` to the consensus nodes [was removed](/native/accounts/get-balance) and now answers `BUSY`, so a facilitator built on it rejects every payment after about 30 seconds of retries.
+</Note>
+
+You can see the challenge without a wallet:
+
+```bash
+curl -s -i localhost:3000/api/files/<fileId>/download
+```
+
+A malformed ID returns `400`, an unknown one `404`, and a server that can't reach the facilitator `502`.
+
+### Manage a file
+
+The owner sees **Owner controls** on the file page: **Set price** calls `setPrice`, and **Make public** or **Make private** calls `setVisibility`. `FileRegistry` also has `setPayToAccountId` and `delistFile`, which the page doesn't use.
+
+## Pay from a script
+
+`scripts/x402-buy.ts` makes the same payment with a Hedera key instead of HashPack. It's the agent case: a program that pays for what it uses.
+
+```bash
+RESOURCE_URL="http://localhost:3000/api/files/<fileId>/download" \
+BUYER_ACCOUNT_ID=0.0.xxxxxx \
+BUYER_PRIVATE_KEY=0x... \
+yarn x402:buy
+```
+
+It writes the file to `./downloaded.bin` unless `OUTPUT` names another path. The file page shows the command with its `RESOURCE_URL` filled in, under **Pay from an agent / script**.
+
+## What this template simplifies
+
+* **Every download is a new payment.** Nothing records that a buyer has paid, so downloading the same file again costs the price again.
+* **The link is the access.** For 60 seconds, anyone with the download link can use it.
+* **The content hash isn't checked.** `registerFile` stores the SHA-256 the browser computed; nothing compares it with the bytes in the bucket or the bytes downloaded.
+* **The facilitator pays every network fee.** It takes no cut and has no rate limit, so its account has to be watched and topped up.
+* **Local storage and facilitator.** MinIO and the facilitator run in Docker on your machine. Pointing `FACILITATOR_URL` at a [hosted facilitator](/solutions/ai/x402/facilitators) or `S3_*` at another S3 service is a configuration change.
+* **HBAR only, testnet only.** The registry prices files in HBAR, the facilitator accepts only HBAR, and the defaults target testnet.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="About x402 on Hedera" icon="file-invoice-dollar" href="/solutions/ai/x402/index">
+    The protocol, Hedera's exact scheme, and paying from agents.
+  </Card>
+  <Card title="x402 facilitators" icon="server" href="/solutions/ai/x402/facilitators">
+    What a facilitator does and which hosted ones support Hedera.
+  </Card>
+  <Card title="Get an account balance" icon="wallet" href="/native/accounts/get-balance">
+    Reading balances from the mirror node instead of `AccountBalanceQuery`.
+  </Card>
+  <Card title="Built-in Templates" icon="layer-group" href="/solutions/tools/scaffold-hbar/templates/index">
+    The other templates that ship with Scaffold HBAR.
+  </Card>
+</CardGroup>

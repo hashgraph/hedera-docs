@@ -1,0 +1,310 @@
+---
+title: "Payments Scheduler"
+description: "A vault that runs a pluggable strategy on a fixed interval through the Hedera Schedule Service and books its own next run, with a dollar-cost-averaging strategy on MemeJob as the example. No keepers, bots or cron jobs."
+---
+
+Run an on-chain action on a fixed interval with nothing off-chain driving it. A `ScheduledVault` holds the funds, asks the [Hedera Schedule Service](/evm/hedera-services/system-contracts/schedule-service) to call it back, runs a strategy each time it is called, and books the next call itself. The example strategy buys (or sells) a fixed amount of a MemeJob token on every run: dollar-cost averaging.
+
+<Card title="Get the code" icon="github" href="https://github.com/hedera-dev/scaffold-hbar/tree/templates/payments-scheduler">
+  `npx scaffold-hbar@latest --template payments-scheduler`
+</Card>
+
+<Warning>
+The template's contracts, frontend and tooling are experimental and have not been audited. Do not use them in production without your own security review.
+</Warning>
+
+## Overview
+
+Recurring payments, payroll, subscriptions and DCA all need the same thing: something has to make the call when it is due. On most EVM chains that is a keeper network or a bot you run, fund and monitor.
+
+On Hedera a contract can schedule itself. The **Hedera Schedule Service** system contract at `0x16b` ([HIP-1215](https://hips.hedera.com/hip/hip-1215)) lets a contract ask the network to call it at a future consensus second:
+
+```solidity
+function scheduleCall(address to, uint256 expirySecond, uint256 gasLimit, uint64 value, bytes memory callData)
+    external returns (int64 responseCode, address scheduleAddress);
+```
+
+The network makes that call itself, and **the contract that scheduled it pays for it**. So a vault funded with HBAR keeps running with no outside help: each run books the next, and the only manual step is starting the first.
+
+The template separates *when* from *what*:
+
+* **`ScheduledVault`** handles the *when*: it holds HBAR and tokens, books schedules, runs the plan when called, and books the next run. One vault per user, created through `ScheduledVaultFactory`.
+* **An `IExecutionStrategy`** handles the *what*. It is a view contract that turns the vault's stored configuration into a list of calls; the vault makes them.
+
+```solidity
+interface IExecutionStrategy {
+    struct Action { address target; uint256 value; bytes data; }
+    function plan(bytes calldata config) external view returns (Action[] memory actions);
+    function validateConfig(bytes calldata config) external view returns (bool);
+}
+```
+
+To schedule something other than a token buy, write another strategy. The vault does not change.
+
+The lifecycle:
+
+1. The owner creates a vault through the factory, choosing its strategy
+2. The owner configures it: the strategy's settings, ABI-encoded, and the interval in seconds
+3. The owner deposits HBAR, which pays for the runs' gas as well as the buys
+4. The owner calls `scheduleNextRun()`, and the vault books its first run one interval from now
+5. At each due second the network calls `executeScheduled()`, which runs the plan and books the next run
+
+```text
+Owner                  Factory          Vault (ScheduledVault)     Strategy           HSS (0x16b)      MemeJob
+  |                       |                    |                      |                   |               |
+  |-- createVault(strat) ->|-- deploys -------->|                      |                   |               |
+  |-- configure(cfg, interval) --------------->|-- validateConfig --->|                   |               |
+  |-- deposit() {HBAR} ----------------------->|                      |                   |               |
+  |-- scheduleNextRun() ---------------------->|-- scheduleCall ------------------------->|               |
+  |                       |                    |                      |                   |               |
+  |   (nobody presses anything from here on)   |<-- executeScheduled() -------------------|  at due second|
+  |                       |                    |-- plan(cfg) -------->|                   |               |
+  |                       |                    |<-- [buyJob, value] --|                   |               |
+  |                       |                    |-- buyJob{value} ---------------------------------------->|
+  |                       |                    |-- scheduleCall ------------------------->|  next run     |
+```
+
+| Component | Technology |
+| - | - |
+| Vault | `ScheduledVault`: custody, scheduling and execution, owned by its creator |
+| Vault creation | `ScheduledVaultFactory.createVault(strategy)`, which records each user's vaults |
+| Strategy | `MemejobDCAStrategy`, an `IExecutionStrategy` that buys or sells a fixed token amount on MemeJob |
+| Automation | Hedera Schedule Service system contract at `0x16b`: `hasScheduleCapacity`, `scheduleCall`, `deleteSchedule` |
+| Schedule status | The mirror node's `/api/v1/schedules/{id}`, read through a route in the app |
+| Wallet | RainbowKit and wagmi, signing over Hedera's JSON-RPC relay |
+| Contracts | Foundry |
+| Network | Hedera testnet or mainnet. The Schedule Service is not available on a local chain or fork |
+
+## Prerequisites
+
+* Node.js 22.23.4 or later on the 22.x line, Yarn, and Git
+* [Foundry](https://book.getfoundry.sh/getting-started/installation)
+* A Hedera testnet account with an **ECDSA** key, from the [Hedera Portal](https://portal.hedera.com). It deploys the contracts and, through your wallet, owns the vault. JSON-RPC transactions are signed with ECDSA, so an ED25519 key cannot be used.
+* Testnet HBAR on that account. A vault needs about **5.4 HBAR** before each run can start, and each run spends about 2.9. See [What a run costs](#what-a-run-costs).
+* A wallet that RainbowKit connects to, such as MetaMask, on Hedera testnet (chain id 296)
+
+## Project structure
+
+```text
+packages/foundry/
+  contracts/ScheduledVault.sol                     custody, scheduling, executeScheduled
+  contracts/ScheduledVaultFactory.sol              createVault, getLatestUserVault
+  contracts/interfaces/IExecutionStrategy.sol      the strategy interface
+  contracts/interfaces/IHederaScheduleService.sol  the 0x16b system contract
+  contracts/interfaces/IMemejob.sol                MemeJob's buy, sell and quote
+  contracts/strategies/MemejobDCAStrategy.sol      the example strategy
+  script/Deploy.s.sol                              deploys the factory and the strategy
+  test/                                            vault, factory and strategy against a mocked schedule service
+
+packages/nextjs/
+  app/page.tsx                                     the DCA vault page
+  app/api/hedera/schedule/route.ts                 whether a schedule is still pending, from the mirror node
+  components/                                      CreateVaultCard, DCAConfigForm, DepositSection,
+                                                   ScheduleControls, VaultStatusCard, WithdrawSection
+  hooks/scaffold-hbar/                             useCreateVault, useLatestUserVault, useVaultData
+  utils/scaffold-hbar/constants.ts                 MemeJob address, interval presets, gas per run
+```
+
+## Deploy
+
+Create the project, then import the account that will deploy, encrypted into a Foundry keystore:
+
+```bash
+npx scaffold-hbar@latest --template payments-scheduler
+cd <project>
+yarn foundry:account:import    # or yarn foundry:account:generate, then fund it
+```
+
+Test, deploy and start the app:
+
+```bash
+yarn foundry:test                                   # the vault and strategy against a mocked schedule service
+yarn foundry:deploy:testnet --keystore <name>
+yarn next:dev                                       # http://localhost:3000
+```
+
+`Deploy.s.sol` deploys `ScheduledVaultFactory` and `MemejobDCAStrategy`, and the deploy regenerates `packages/nextjs/contracts/deployedContracts.ts` so the app finds both.
+
+**You should see** both contracts in the deploy output, and the vault page at `http://localhost:3000` asking you to connect a wallet.
+
+## Create and configure a vault
+
+Connect your wallet and press **Create vault**. The factory deploys a `ScheduledVault` with the example strategy and you as its owner. The page finds it again later through `getLatestUserVault(yourAddress)`.
+
+Then fill in the DCA form:
+
+* **MemeJob Contract**: filled in for testnet
+* **Meme Token Address**: a token launched on MemeJob
+* **Mode**: buy or sell
+* **Amount Per Run**: the token amount each run buys or sells
+* **Max HBAR / run**: for a buy, the most a run may spend. A run that would cost more fails rather than buying at any price
+* **Interval**: a preset from every hour to weekly, or **Custom** in seconds. A short custom interval, such as 120, lets you watch several runs in a few minutes
+
+**Configure DCA** calls `configure(config, interval)`. The vault asks the strategy whether the configuration is valid before storing it, and configuring again cancels any pending schedule.
+
+The configuration is the strategy's own struct, ABI-encoded. The vault stores the bytes and never reads them:
+
+```solidity
+struct DcaConfig {
+    address memejob;
+    address memeToken;
+    bool isBuy;
+    uint256 amountPerRun;
+    uint256 maxHbarIn;   // tinybar; 0 for a sell
+}
+```
+
+The vault needs no token association step. Contracts created on Hedera accept any number of token associations automatically, so the first buy associates the vault with the token as it lands.
+
+Deposit HBAR under **Deposit**. To sell, deposit the token as well.
+
+**You should see** the vault's HBAR balance, how many runs it pays for, and roughly what each run costs, on the status card.
+
+## Run the schedule
+
+### Step 1: Book the first run
+
+Press **Start Schedule**. `scheduleNextRun()` checks that the target second has capacity, then books a call to `executeScheduled()` one interval from now:
+
+```solidity
+uint256 expirySecond = block.timestamp + intervalSeconds;
+if (!HSS.hasScheduleCapacity(expirySecond, SCHEDULE_GAS_LIMIT)) {
+    revert ScheduledVault__NoScheduleCapacity();
+}
+
+(int64 rc, address scheduleAddr) = HSS.scheduleCall(
+    address(this), expirySecond, SCHEDULE_GAS_LIMIT, 0, abi.encodeCall(this.executeScheduled, ())
+);
+if (rc != HSS_SUCCESS || scheduleAddr == address(0)) revert ScheduledVault__ScheduleFailed();
+
+nextSchedule = scheduleAddr;
+```
+
+`SCHEDULE_GAS_LIMIT` is 3,000,000. If a schedule is already pending, `scheduleNextRun()` deletes it first, so a vault only ever has one chain of runs.
+
+This transaction is the most expensive one you sign: about 1.47M gas, roughly 2.9 HBAR on testnet. Calls to the Schedule Service cost far more gas than ordinary EVM work.
+
+**You should see** **DCA Active** on the status card and the pending schedule's address under **Schedule Controls**.
+
+### Step 2: The vault runs and books the next run
+
+At the due second the network calls `executeScheduled()`. It asks the strategy for a plan, makes each call, and books the next run:
+
+```solidity
+function executeScheduled() external nonReentrant {
+    bool scheduled = msg.sender == address(this);
+    if (!scheduled && msg.sender != owner()) revert ScheduledVault__NotAuthorized();
+    if (strategyConfig.length == 0) revert ScheduledVault__NotConfigured();
+
+    bool success;
+    try strategy.plan(strategyConfig) returns (IExecutionStrategy.Action[] memory actions) {
+        bool allOk = true;
+        for (uint256 i = 0; i < actions.length; i++) {
+            (bool ok, bytes memory returnData) = actions[i].target.call{ value: actions[i].value }(actions[i].data);
+            if (!ok) {
+                emit ActionFailed(i, actions[i].target, returnData);
+                allOk = false;
+                break;
+            }
+        }
+        if (allOk) {
+            success = true;
+            emit ExecutionSucceeded();
+        }
+    } catch (bytes memory reason) {
+        emit PlanFailed(reason);
+    }
+
+    if (success) consecutiveFailures = 0;
+    else consecutiveFailures++;
+
+    if (scheduled) _tryReschedule();
+}
+```
+
+Three details are worth keeping if you write your own:
+
+* **Who may call it.** The Schedule Service calls a scheduled function *as the contract that scheduled it*, so a real run arrives with `msg.sender == address(this)`. That is the only caller that books a next run. Without this check anyone could call `executeScheduled()` to spend the vault's HBAR on demand, and every such call would start another chain of runs beside the real one.
+* **A failed plan still reschedules.** If the strategy reverts (for a buy: the price is above **Max HBAR / run**, or the vault cannot cover it), the vault emits `PlanFailed` and books the next run anyway, so one bad moment does not end the schedule. `setMaxConsecutiveFailures(n)` stops rescheduling after `n` failures in a row; the default, 0, never stops.
+* **Rescheduling never reverts.** `_tryReschedule` emits `ScheduleRescheduleFailed` instead of reverting when a second has no capacity, so the run that just happened is not undone.
+
+The example strategy quotes the buy on MemeJob at the moment it runs and returns a single call carrying that much HBAR:
+
+```solidity
+uint256 hbarCost = IMemeJob(config.memejob)
+    .getAmountOut(config.memeToken, config.amountPerRun, IMemeJob.TransactionType.BuyInTokens);
+if (hbarCost > config.maxHbarIn) revert MemejobDCAStrategy__SlippageExceeded(hbarCost, config.maxHbarIn);
+
+actions = new Action[](1);
+actions[0] = Action({
+    target: config.memejob,
+    value: hbarCost,
+    data: abi.encodeCall(IMemeJob.buyJob, (config.memeToken, config.amountPerRun, address(0)))
+});
+```
+
+A sell returns two calls instead: `approve` MemeJob for the amount, then `sellJob`.
+
+**You should see** the vault's token balance grow by **Amount Per Run** each interval, its HBAR balance fall, and a new schedule address after each run.
+
+### Step 3: Stop, or run once by hand
+
+* **Cancel** calls `cancelNextSchedule()`, which deletes the pending schedule. Deleting a schedule that has already run, or was already deleted, counts as done, so Cancel also clears a schedule that ended on its own.
+* **Run Once Now** calls `executeScheduled()` as the owner. It runs the plan once and books nothing: a pending schedule keeps its time.
+* **Withdraw** returns HBAR or tokens to the owner. Only the owner can withdraw, and only to themselves.
+
+## What a run costs
+
+The vault pays for its own runs from its HBAR balance, and two numbers matter:
+
+* **What a run is charged.** Measured on testnet at 179 tinybar per gas: about **2.9 HBAR** per run (1.53M gas for a buy that reschedules), and about 4.1 HBAR for the first, which also associates the vault with the token. The buy itself comes on top.
+* **What a run needs before it starts.** Before executing a scheduled call, the network checks that the payer can cover the call's **whole gas limit**: 3,000,000 gas, about **5.4 HBAR**. It then charges only the gas used.
+
+So the last run a vault can afford leaves about 2.5 HBAR behind. A vault funded with 10 HBAR runs twice; with 15 HBAR, four times. To fund `n` runs, deposit about `5.4 + 2.9 × (n − 1)` HBAR plus the buys. The status card does this sum for you: "pays for N runs" counts only runs that can start.
+
+Gas is priced in dollars, so these HBAR figures move with the HBAR price.
+
+## When the vault runs out of HBAR
+
+A run the vault cannot pay for never reaches the contract. The network records the scheduled call with the status `INSUFFICIENT_PAYER_BALANCE`, `executeScheduled()` does not run, and so no next run is booked. The chain stops, and the vault keeps whatever balance it had.
+
+The contract cannot see this happen, because its code never runs. The app reads the schedule from the mirror node instead:
+
+```typescript
+// app/api/hedera/schedule/route.ts
+// Schedules are addressed by their long-zero EVM address, which is the entity number in hex.
+const scheduleId = `0.0.${BigInt(address)}`;
+const res = await fetch(`${base}/api/v1/schedules/${scheduleId}`, { cache: "no-store" });
+if (res.status === 404) return NextResponse.json({ pending: false });
+
+const schedule = (await res.json()) as MirrorSchedule;
+const expired = !!schedule.expiration_time && Number(schedule.expiration_time) * 1000 < Date.now();
+return NextResponse.json({ pending: !schedule.deleted && !schedule.executed_timestamp && !expired });
+```
+
+**You should see** **Stopped** on the status card and, under **Schedule Controls**, **Schedule Stopped** with a note that the last run did not book the next one. To resume, deposit HBAR and press **Start Schedule** again.
+
+## What this template simplifies
+
+* **One strategy per vault.** The strategy is fixed when the vault is created. A vault that runs several payments, or changes what it does, needs either a strategy that plans several actions or a vault per payment.
+* **Price protection.** **Max HBAR / run** caps each buy, but there is no time-weighted price or oracle check. A real DCA strategy would quote against an independent price before trading.
+* **Funding alerts.** The vault stops quietly when it runs dry. In production, watch the balance against the gas-limit reserve, and alert on `PlanFailed`, `ActionFailed`, `ScheduleRescheduleFailed` and `MaxFailuresReached`.
+* **The gas limit.** 3,000,000 gas leaves wide headroom over the 1.53M a buy uses, and the whole limit has to sit in the vault before every run. Measure your own strategy and lower `SCHEDULE_GAS_LIMIT` to fit; the balance a run needs falls with it.
+* **Payments to people.** The example trades on a DEX. A recurring payment to a person is a strategy whose plan returns a single HBAR or token transfer.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Hedera Schedule Service" icon="clock" href="/evm/hedera-services/system-contracts/schedule-service">
+    The system contract the vault calls, with every function and its costs.
+  </Card>
+  <Card title="Schedule contract calls" icon="graduation-cap" href="/evm/tutorials/hedera/hss-evm/part1-schedule-calls">
+    A tutorial that builds up to a self-scheduling contract from scratch.
+  </Card>
+  <Card title="Bond Coupons" icon="building-columns" href="/solutions/finance/bond-coupons">
+    The same self-scheduling pattern paying bond coupons in a stablecoin.
+  </Card>
+  <Card title="Built-in Templates" icon="layer-group" href="/solutions/tools/scaffold-hbar/templates/index">
+    The other templates that ship with Scaffold HBAR.
+  </Card>
+</CardGroup>

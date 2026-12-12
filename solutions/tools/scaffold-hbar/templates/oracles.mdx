@@ -1,0 +1,238 @@
+---
+title: "Oracles"
+description: "Chainlink and Supra price feeds on Hedera behind one IPriceOracle interface, so a consuming contract reads prices the same way whichever provider backs them, and can switch providers without being redeployed."
+---
+
+Read price feeds on Hedera without tying your contract to one oracle provider. Each provider gets an adapter that returns prices in one shape, scaled to 18 decimals, and an `OracleConsumer` contract reads through whichever adapter it is pointed at. Switching from Chainlink to Supra is one transaction.
+
+<Card title="Get the code" icon="github" href="https://github.com/hedera-dev/scaffold-hbar/tree/templates/oracles">
+  `npx scaffold-hbar@latest --template oracles`
+</Card>
+
+<Warning>
+The template's contracts, frontend and tooling are experimental and have not been audited. Do not use them in production without your own security review.
+</Warning>
+
+## Overview
+
+Every oracle provider reports prices its own way. Chainlink returns an `int256` answer with the feed's own decimals and a round ID; Supra returns a struct with a price, its decimals and a timestamp in milliseconds; each has its own failure modes. A contract written against one provider has to be rewritten to use another.
+
+The template puts an adapter between the provider and your contract. Every adapter implements the same interface:
+
+```solidity
+interface IPriceOracle {
+    struct PriceData {
+        bytes32 pairKey;      // which BASE/QUOTE pair
+        bytes32 providerKey;  // which provider answered
+        uint256 priceE18;     // one base unit in quote units, 18 decimals
+        uint256 updatedAt;    // when the provider last updated it, in seconds
+    }
+
+    function latestPrice(bytes32 pairKey) external view returns (PriceData memory data);
+}
+```
+
+`latestPrice` either returns a usable price or reverts with one of four shared errors: `OracleUnsupportedPair`, `OracleIncompleteRound`, `OracleInvalidPrice` or `OracleStalePrice`. A consumer handles every provider's failures the same way.
+
+```text
+Chainlink feeds ─▶ ChainlinkPriceOracleAdapter ─┐
+                                                ├─▶ IPriceOracle ─▶ OracleConsumer ─▶ your logic
+Supra push oracle ─▶ SupraPriceOracleAdapter ───┘     (setOracle switches between them)
+```
+
+| Component | Technology |
+| - | - |
+| Interface | `IPriceOracle`: `latestPrice(pairKey)` returning `PriceData` |
+| Pair keys | `PairLib.pairKey("HBAR", "USD")`, the hash of the two symbols |
+| Chainlink | `ChainlinkPriceOracleAdapter`, reading `AggregatorV3Interface` feeds |
+| Supra | `SupraPriceOracleAdapter`, reading Supra's push oracle with `getSvalue` |
+| Consumer | `OracleConsumer`: converts amounts through the selected adapter; the owner switches adapters |
+| Conversion | `AssetConversionLib`, with OpenZeppelin `Math.mulDiv` |
+| Contracts | Foundry |
+| Network | Hedera testnet or mainnet |
+
+<Info>
+Pyth is not included. Pyth stopped supporting Hedera when it upgraded Pyth Core on August 26, 2026: its [Chains No Longer Supported](https://docs.pyth.network/pro/no-longer-supported) page lists Hedera mainnet and testnet, and their contract was not upgraded.
+</Info>
+
+## Prerequisites
+
+* Node.js 22.23.4 or later on the 22.x line, Yarn, and Git
+* [Foundry](https://book.getfoundry.sh/getting-started/installation)
+* A Hedera testnet account with an **ECDSA** key, from the [Hedera Portal](https://portal.hedera.com), with some testnet HBAR. It deploys the contracts and owns the consumer.
+* Optional, for switching providers from the page: a wallet that RainbowKit connects to, such as MetaMask, holding the **same** account
+
+## Project structure
+
+```text
+packages/foundry/
+  contracts/oracle/interfaces/IPriceOracle.sol          the shared interface and errors
+  contracts/oracle/adapters/ChainlinkPriceOracleAdapter.sol
+  contracts/oracle/adapters/SupraPriceOracleAdapter.sol
+  contracts/oracle/OracleConsumer.sol                   converts amounts; setOracle switches adapters
+  contracts/oracle/lib/PairLib.sol                      pair keys
+  contracts/oracle/lib/AssetConversionLib.sol           base <-> quote conversion
+  script/HelperConfig.s.sol                             feed addresses and Supra pair IDs per network
+  script/Deploy{Chainlink,Supra}Oracle.s.sol            one adapter each
+  script/DeployOracleConsumer.s.sol                     the consumer, pointed at an adapter
+  script/SetConsumerOracle.s.sol                        points the consumer at another adapter
+  script/Read{Chainlink,Supra}Oracle.s.sol              read prices from the CLI
+  deployments/<chainId>.json                            deployed addresses, read by the scripts and the app
+  test/oracle/                                          unit tests
+  test/integration/                                     fork tests against live Hedera feeds
+
+packages/nextjs/
+  components/oracle/                                    the dashboard: provider selector, deployments, quotes
+  services/oracle/constants.ts                          pairs per provider, and when a price counts as stale
+```
+
+## Deploy
+
+Create the project and import the deploying account into a Foundry keystore:
+
+```bash
+npx scaffold-hbar@latest --template oracles
+cd <project>
+yarn foundry:account:import    # or yarn foundry:account:generate, then fund it
+```
+
+Check both providers against live testnet feeds, then deploy an adapter for each and a consumer pointed at Chainlink:
+
+```bash
+yarn foundry:test:chainlink:testnet       # fork tests, no transactions
+yarn foundry:test:supra:testnet
+
+yarn foundry:deploy:chainlink:testnet --keystore <name>
+yarn foundry:deploy:supra:testnet --keystore <name>
+ORACLE_ADAPTER_NAME=ChainlinkPriceOracleAdapter yarn foundry:deploy:consumer:testnet --keystore <name>
+```
+
+Each deploy writes its address to `packages/foundry/deployments/296.json` and regenerates `packages/nextjs/contracts/deployedContracts.ts`. The consumer script finds the adapter there by name; set `ORACLE_ADAPTER_ADDRESS` instead to point it at any address.
+
+On testnet the adapters used about 0.77M (Chainlink) and 0.82M (Supra) gas to deploy, and the consumer 0.94M.
+
+**You should see** all three contracts in `deployments/296.json`. Then start the app:
+
+```bash
+yarn next:dev    # http://localhost:3000
+```
+
+## Read prices
+
+### The adapters
+
+The template configures three pairs per provider. Chainlink quotes in USD; Supra quotes in USDT, because its Hedera feeds are USDT pairs:
+
+| Provider | Pairs | Source on testnet |
+| - | - | - |
+| Chainlink | HBAR/USD, BTC/USD, ETH/USD | one `AggregatorV3Interface` feed per pair |
+| Supra | HBAR/USDT, BTC/USDT, ETH/USDT | push oracle `0x6Cd5…b917`, pair IDs 75, 0 and 1 |
+
+Pairs are set in each adapter's constructor and can't be changed later: adding a pair means deploying a new adapter and pointing the consumer at it.
+
+Each adapter checks what its provider returned before normalizing it. The Chainlink adapter:
+
+```solidity
+(uint80 roundId, int256 answer,, uint256 updatedAt, uint80 answeredInRound) = feed.latestRoundData();
+
+if (answeredInRound < roundId || updatedAt == 0) revert OracleIncompleteRound();
+if (answer <= 0) revert OracleInvalidPrice();
+if (block.timestamp - updatedAt > MAX_STALENESS) revert OracleStalePrice(updatedAt, MAX_STALENESS);
+
+return PriceData({
+    pairKey: pairKey,
+    providerKey: PROVIDER_KEY,
+    priceE18: _normalizeToE18(uint256(answer), feed.decimals()),
+    updatedAt: updatedAt
+});
+```
+
+The Supra adapter does the same with Supra's struct, and converts its timestamp from milliseconds to seconds so `updatedAt` means the same thing from either provider.
+
+From the CLI, each read script prints every pair and a conversion through the consumer. It needs the consumer to be using that provider:
+
+```bash
+yarn foundry:read:chainlink:testnet
+```
+
+**You should see** each pair's price, its `updatedAt`, and conversions such as `1 HBAR -> $0.04732`. A pair the adapter doesn't serve reverts with `OracleUnsupportedPair`.
+
+### The consumer
+
+`OracleConsumer` converts amounts in the tokens' smallest units through whichever adapter it holds:
+
+```solidity
+function baseToQuote(bytes32 pairKey, uint256 baseAmount, uint8 baseDecimals, uint8 quoteDecimals)
+    external view returns (uint256 quoteAmount);
+
+function quoteToBase(bytes32 pairKey, uint256 quoteAmount, uint8 baseDecimals, uint8 quoteDecimals)
+    external view returns (uint256 baseAmount);
+```
+
+`AssetConversionLib` does the arithmetic with `Math.mulDiv`, rounding down, and rejects a zero price:
+
+```solidity
+uint256 quoteUnits = Math.mulDiv(baseAmount, 10 ** quoteDecimals, 10 ** baseDecimals);
+return Math.mulDiv(quoteUnits, priceE18, 1e18);
+```
+
+For example, 250 HBAR (8 decimals) to a 6-decimal USD stablecoin at $0.04732 is `baseToQuote(pairKey("HBAR","USD"), 25_000_000_000, 8, 6)`, which returned `11_829_572`: 11.83 units.
+
+The consumer is a demo of the pattern, not infrastructure. Your own contract would hold an `IPriceOracle` the same way and add its own logic on top.
+
+## Switch providers
+
+The consumer's owner points it at another adapter with `setOracle`. From the CLI, with the owner's keystore:
+
+```bash
+ORACLE_ADAPTER_NAME=SupraPriceOracleAdapter yarn foundry:set-oracle:testnet --keystore <name>
+```
+
+Or on the page: pick the provider in the **Oracle** selector and press **Set Supra as active oracle**. Only the consumer's owner can switch; connected with any other account, the button reads **Only the consumer's owner can switch** and the page gives the CLI command instead.
+
+**You should see** **Active oracle** change to Supra under **Testnet contracts**, and the price cards switch to Supra's three pairs. Nothing was redeployed: the consumer's address, and any contract that calls it, stay the same.
+
+## When a feed stops updating
+
+Providers update a feed on a heartbeat, and also when the price moves by more than a deviation threshold:
+
+| Provider on Hedera | Heartbeat | Deviation | Source |
+| - | - | - | - |
+| Chainlink | 24 hours | 0.5% | Chainlink's feed directory |
+| Supra (testnet) | 1 hour | 5% | [Supra push oracle networks](https://docs.supra.com/oracles/data-feeds/push-oracle/networks) |
+| Supra (mainnet) | 1 hour | 0.5% | the same page |
+
+A healthy Chainlink price can therefore be close to a day old in a quiet market; a Supra price should never be much more than an hour old.
+
+The dashboard labels a price **Stale** when it is older than its provider's heartbeat plus a margin: 25 hours for Chainlink, 2 hours for Supra. The card keeps showing the price, with a warning in place of "Live read from OracleConsumer".
+
+<Note>
+On December 9, 2026, Supra's BTC/USDT and ETH/USDT feeds on Hedera had stopped updating: since June 14 and 17 on testnet, and since November 24 on mainnet. HBAR/USDT on the same contracts was updating hourly, and Supra's docs still list the pairs as active. The template reads them correctly and labels them Stale.
+</Note>
+
+The adapters themselves are deployed with `MAX_STALENESS = 365 days`, so `latestPrice` returns these prices rather than reverting. See below.
+
+## What this template simplifies
+
+* **The on-chain staleness limit.** `MAX_STALENESS` is 365 days for both adapters, so the adapter's `OracleStalePrice` check effectively never fires and only the dashboard warns. A contract that acts on a price should reject an old one on chain: set each adapter's limit from its provider's heartbeat, as the dashboard does.
+* **One price, no cross-check.** The consumer trusts a single adapter. A contract holding value would compare two providers, or bound how far a price may move between reads, before acting.
+* **USD and USDT.** Chainlink's pairs are in USD and Supra's in USDT. They are close, not equal; a contract switching providers should not treat them as interchangeable.
+* **Fixed pairs.** Adding a pair means a new adapter. A registry that adds pairs without redeploying needs its own access control.
+* **Push feeds only.** Both adapters read prices someone else has already pushed on chain. A pull oracle, where the caller submits a signed price update, needs that update verified on chain; on Hedera, a flaw in a pull verifier was [exploited in July 2026](https://bonzo.finance/blog/bonzo-lend-incident-report-oracle-provider-exploit).
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Chainlink on Hedera" icon="link" href="/evm/integrations/oracles/chainlink">
+    Chainlink's data feeds on Hedera and their addresses.
+  </Card>
+  <Card title="Supra on Hedera" icon="chart-line" href="/evm/integrations/oracles/supra">
+    Supra's push and pull oracles on Hedera.
+  </Card>
+  <Card title="Payments Scheduler" icon="clock" href="/solutions/tools/scaffold-hbar/templates/payments-scheduler">
+    A vault that runs a strategy on a schedule. A price check fits in a strategy's plan.
+  </Card>
+  <Card title="Built-in Templates" icon="layer-group" href="/solutions/tools/scaffold-hbar/templates/index">
+    The other templates that ship with Scaffold HBAR.
+  </Card>
+</CardGroup>

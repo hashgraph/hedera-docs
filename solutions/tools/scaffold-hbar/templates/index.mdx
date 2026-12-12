@@ -1,0 +1,59 @@
+---
+title: "Scaffold HBAR Built-in Templates"
+sidebarTitle: Overview
+description: "The templates that ship with Scaffold HBAR: scheduled payments, cross-chain DCA, bridging, oracles, x402 pay-per-use and tokenized subscriptions. Each installs with one short template key."
+---
+
+The built-in templates are complete Hedera apps that ship with [Scaffold HBAR](/solutions/tools/scaffold-hbar/index). Each one starts from the same stack as a blank project (Next.js, a Solidity package, Hedera networks) and adds one working use case on top: contracts, deploy scripts and a UI that drives them.
+
+They live in the [scaffold-hbar repository](https://github.com/hedera-dev/scaffold-hbar), one `templates/*` branch each, and install with a short key instead of a repository path.
+
+## The templates
+
+<Columns cols={2}>
+  <Card title="Payments Scheduler" icon="clock" href="/solutions/tools/scaffold-hbar/templates/payments-scheduler" arrow>
+    Recurring on-chain execution through the Hedera Schedule Service: a `ScheduledVault` holds the funds and runs a pluggable strategy, with a DCA strategy as the example.
+  </Card>
+  <Card title="Cross-chain DCA" icon="arrows-rotate" href="https://github.com/hedera-dev/scaffold-hbar/tree/templates/cross-chain-dca" arrow>
+    A contract on Hedera schedules each DCA cycle itself (HIP-1215) and sends it to Sepolia over Axelar GMP, where the swap runs on Uniswap v3.
+  </Card>
+  <Card title="Bridge" icon="bridge" href="https://github.com/hedera-dev/scaffold-hbar/tree/templates/bridge" arrow>
+    Move tokens between Ethereum Sepolia and Hedera testnet with Axelar, Chainlink CCIP or LayerZero, side by side in one UI.
+  </Card>
+  <Card title="Oracles" icon="chart-line" href="/solutions/tools/scaffold-hbar/templates/oracles" arrow>
+    Chainlink and Supra price feeds behind one `IPriceOracle` interface, so a consuming contract does not depend on the provider.
+  </Card>
+  <Card title="x402 Pay-Per-Use" icon="file-arrow-down" href="https://github.com/hedera-dev/scaffold-hbar/tree/templates/x402-pay-per-use" arrow>
+    A file marketplace where private downloads answer `402 Payment Required` and are paid in HBAR from HashPack, with a self-hosted facilitator.
+  </Card>
+  <Card title="Tokenize Subscriptions" icon="ticket" href="/solutions/tools/scaffold-hbar/templates/tokenize-subscriptions" arrow>
+    Subscriptions (gym, WiFi, streaming) as HTS NFTs that can be rented out through escrow, sold at a fixed price or auctioned.
+  </Card>
+</Columns>
+
+Two more templates are starting points rather than use cases: `blank`, the minimal baseline, and `hedera-demo`, a Next.js-only demo of HTS, HCS and the mirror node with no contracts. Both are listed in [Available Templates](/solutions/tools/scaffold-hbar/index#available-templates).
+
+## Run one
+
+Pass the template's key to the CLI:
+
+```bash
+npx scaffold-hbar@latest --template payments-scheduler
+```
+
+The CLI fetches the template from its branch when you run it, so you always get the current version. Every template needs Node.js ≥ 22.23.4 on the 22.x line, Git, and a funded Hedera testnet account. Some need more:
+
+| Template | Key | Solidity package | Also needs |
+|----------|-----|------------------|------------|
+| Payments Scheduler | `payments-scheduler` | Foundry | Foundry |
+| Cross-chain DCA | `cross-chain-dca` | Hardhat | A Sepolia RPC URL, Sepolia ETH and USDC, an Etherscan API key |
+| Bridge | `bridge` | Foundry | Foundry, a Sepolia account with ETH |
+| Oracles | `oracles` | Foundry | Foundry |
+| x402 Pay-Per-Use | `x402-pay-per-use` | Hardhat | Docker, for MinIO and the facilitator; an ECDSA account; HashPack |
+| Tokenize Subscriptions | `tokenize-subscriptions` | Hardhat | MetaMask or HashPack, a second account to rent and buy with |
+
+Each template's README covers its environment variables, deploy steps and networks.
+
+<Card title="Get the code" icon="github" href="https://github.com/hedera-dev/scaffold-hbar">
+  Every built-in template, one `templates/*` branch each, in `hedera-dev/scaffold-hbar`.
+</Card>

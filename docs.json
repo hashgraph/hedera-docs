@@ -2972,7 +2972,16 @@
                 "group": "Scaffold HBAR",
                 "pages": [
                   "solutions/tools/scaffold-hbar/index",
-                  "solutions/tools/scaffold-hbar/scaffold-ui"
+                  "solutions/tools/scaffold-hbar/scaffold-ui",
+                  {
+                    "group": "Built-in Templates",
+                    "pages": [
+                      "solutions/tools/scaffold-hbar/templates/index",
+                      "solutions/tools/scaffold-hbar/templates/payments-scheduler",
+                      "solutions/tools/scaffold-hbar/templates/oracles",
+                      "solutions/tools/scaffold-hbar/templates/tokenize-subscriptions"
+                    ]
+                  }
                 ]
               },
               {

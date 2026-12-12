@@ -11,33 +11,33 @@ Construct keys in another format to a key representation or import keys from a f
 <CodeGroup>
 
 ```java Java
-//Converts an ECDSA private key string to PrivateKey
-PrivateKey privateKey = PrivateKey.fromStringECDSA("3030020100300706052b8104000a042204208776c6b831a1b61ac10dac0304a2843de4716f98b09147a169f41d7b4d48ad5");
+//Converts a DER-encoded ECDSA private key string to PrivateKey
+PrivateKey privateKey = PrivateKey.fromStringDER("3030020100300706052b8104000a04220420b9dbcf48554a3eaf00b690e3e56a543810f5dc50845986272b3ec5543a4b47e5");
 
 //The public key associated with the private key
-PublicKey publicKey = PublicKey.fromStringECDSA("3036301006072a8648ce3d020106052b8104000a032200029bba954cd41e8ab9f05a0b3b038b1c2c35b9bc16b4e38bc67a2e5ebab2fe72fb");
+PublicKey publicKey = PublicKey.fromStringECDSA("302d300706052b8104000a0322000202b059e5f7d12b606764347d53d6a9224d4fb719e1d0fbf9809f36f1070ab9a4");
 ```
 
 
 ```javascript JavaScript
 //Converts an ECDSA private key string to PrivateKey
-const privateKey = PrivateKey.fromStringECDSA("3030020100300706052b8104000a042204208776c6b831a1b61ac10dac0304a2843de4716f98b09147a169f41d7b4d48ad5");
+const privateKey = PrivateKey.fromStringECDSA("3030020100300706052b8104000a04220420b9dbcf48554a3eaf00b690e3e56a543810f5dc50845986272b3ec5543a4b47e5");
 
 //The public key associated with the private key
-const publicKey = PublicKey.fromStringECDSA("3036301006072a8648ce3d020106052b8104000a032200029bba954cd41e8ab9f05a0b3b038b1c2c35b9bc16b4e38bc67a2e5ebab2fe72fb");
+const publicKey = PublicKey.fromStringECDSA("302d300706052b8104000a0322000202b059e5f7d12b606764347d53d6a9224d4fb719e1d0fbf9809f36f1070ab9a4");
 ```
 
 
 ```go Go
 //Converts an ECDSA private key string to PrivateKey
-privateKey, err := hedera.PrivateKeyFromStringECDSA("3030020100300706052b8104000a042204208776c6b831a1b61ac10dac0304a2843de4716f98b09147a169f41d7b4d48ad5")
+privateKey, err := hedera.PrivateKeyFromStringECDSA("3030020100300706052b8104000a04220420b9dbcf48554a3eaf00b690e3e56a543810f5dc50845986272b3ec5543a4b47e5")
 
 if err != nil {
 		panic(err)
 	}
 
 //The public key associated with the private key
-publicKey, err := hedera.PublicKeyFromStringECDSA("3036301006072a8648ce3d020106052b8104000a032200029bba954cd41e8ab9f05a0b3b038b1c2c35b9bc16b4e38bc67a2e5ebab2fe72fb")
+publicKey, err := hedera.PublicKeyFromStringECDSA("302d300706052b8104000a0322000202b059e5f7d12b606764347d53d6a9224d4fb719e1d0fbf9809f36f1070ab9a4")
 
 if err != nil {
 		panic(err)
@@ -47,8 +47,8 @@ if err != nil {
 
 ```rust Rust
 // Import ECDSA keys from strings
-let private_key = PrivateKey::from_str("3030020100300706052b8104000a042204208776c6b831a1b61ac10dac0304a2843de4716f98b09147a169f41d7b4d48ad5");
-let public_key = PublicKey::from_str("3036301006072a8648ce3d020106052b8104000a032200029bba954cd41e8ab9f05a0b3b038b1c2c35b9bc16b4e38bc67a2e5ebab2fe72fb");
+let private_key = PrivateKey::from_str("3030020100300706052b8104000a04220420b9dbcf48554a3eaf00b690e3e56a543810f5dc50845986272b3ec5543a4b47e5");
+let public_key = PublicKey::from_str("302d300706052b8104000a0322000202b059e5f7d12b606764347d53d6a9224d4fb719e1d0fbf9809f36f1070ab9a4");
 
 // Import from PEM
 let private_key = PrivateKey::from_pem("-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----");

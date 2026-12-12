@@ -15,7 +15,7 @@ For most teams, "running the relay" means picking one of three options based on 
 |---|---|---|
 | [Hashio](https://github.com/hiero-ledger/hiero-json-rpc-relay) (free public relay, development use only) | Development, hobby projects, low-volume reads | Free, throttled |
 | [Third-party managed provider](/evm/development/json-rpc#community-hosted-json-rpc-relays) (Hgraph, Linkpool, QuickNode, thirdweb, Validation Cloud) | Production traffic | Varies by provider; some offer free tiers, and SLAs depend on the plan |
-| Self-hosted | Production workloads where you control config, retention, and rate limits | Infra cost only |
+| Self-hosted | Production workloads where you control config, retention, and rate limits | Infrastructure, plus the operator account's HBAR for every transaction the relay submits, plus a mirror node that can handle your read traffic (the public mainnet mirror node is [throttled per IP](/operators/mirror-node/index)) |
 
 Hashio is the easiest path for "I just need a testnet endpoint right now." It's _not_ intended for production traffic.
 

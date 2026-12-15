@@ -8,8 +8,8 @@ This page walks through getting the [Hiero JSON-RPC Relay](https://github.com/hi
 ## Prerequisites
 
 - Docker 20.10+ and Docker Compose
-- A Hedera account on the network you're targeting (mainnet, testnet, or previewnet) with HBAR to pay for the relay's internal transactions
-- The account's ECDSA or ED25519 private key in a format the relay supports (`DER`, `HEX_ECDSA`, or `HEX_ED25519` set via `OPERATOR_KEY_FORMAT`)
+- A Hedera account on the network you're targeting (mainnet, testnet, or previewnet) to act as the relay's operator. The operator pays for every transaction the relay submits, and it must have a nonzero HBAR balance: the relay checks the balance at startup and exits if it is zero. A relay that only serves reads can skip the operator account with `READ_ONLY=true` (see [Configuration](/operators/json-rpc/configuration#operator-account)).
+- The operator account's ECDSA or ED25519 **private** key in a format the relay supports (`DER`, `HEX_ECDSA`, or `HEX_ED25519`, set with `OPERATOR_KEY_FORMAT`)
 
 You also need access to a mirror node REST endpoint for the same network. The public Hedera-hosted mirror nodes work fine for getting started:
 
@@ -21,15 +21,15 @@ You also need access to a mirror node REST endpoint for the same network. The pu
 
 ## Run with Docker Compose
 
-Clone the repo and copy the HTTP example env file:
+Clone the repo at a release tag and copy the HTTP example env file:
 
 ```bash
-git clone https://github.com/hiero-ledger/hiero-json-rpc-relay.git
+git clone --branch v0.83.0 --depth 1 https://github.com/hiero-ledger/hiero-json-rpc-relay.git
 cd hiero-json-rpc-relay
 cp .env.http.example .env
 ```
 
-The repo ships two env templates: `.env.http.example` for the JSON-RPC HTTP server (what you usually want) and `.env.ws.example` for the WebSocket server. Pick the one that matches the workload, or run both.
+Replace `v0.83.0` with the [latest release](https://github.com/hiero-ledger/hiero-json-rpc-relay/releases). At a release tag, `docker-compose.yml` pins the matching image (for example, `ghcr.io/hiero-ledger/hiero-json-rpc-relay:0.83.0`). On the `main` branch it pulls the unreleased `:main` image on every start (`pull_policy: always`), which you don't want for anything beyond a quick local trial. Image tags have no `v` prefix, and there is no `latest` tag.
 
 Edit `.env` and set the minimum required values:
 
@@ -38,9 +38,21 @@ HEDERA_NETWORK=testnet
 CHAIN_ID=0x128                                      # 296 in hex (testnet)
 MIRROR_NODE_URL=https://testnet.mirrornode.hedera.com
 OPERATOR_ID_MAIN=0.0.1234
-OPERATOR_KEY_MAIN=302d300706052b8104000a0322000334...
+OPERATOR_KEY_MAIN=3030020100300706052b8104000a04220420...
 OPERATOR_KEY_FORMAT=DER
 ```
+<Note>
+  `OPERATOR_KEY_MAIN` is the operator's **private** key. An ECDSA private key in DER format starts with `3030`, and an ED25519 one starts with `302e`. If you have a raw hex ECDSA private key (`0x...`), set it with the matching format instead:
+
+  ```dotenv
+  OPERATOR_KEY_MAIN=0x...
+  OPERATOR_KEY_FORMAT=HEX_ECDSA
+  ```
+</Note>
+
+<Warning>
+  Values that start with `302d` (ECDSA) or `302a` (ED25519) are **public** keys. Never put one in `OPERATOR_KEY_MAIN`. An ED25519 public key fails to parse and the relay doesn't start. An ECDSA public key parses into the wrong private key, so the relay starts but signs with a key that doesn't match the operator account.
+</Warning>
 
 Then bring it up:
 
@@ -48,12 +60,26 @@ Then bring it up:
 docker compose up -d
 ```
 
-By default the relay listens on port `7546` for HTTP and `8546` for WebSocket. Verify HTTP with a chain-ID call:
+The compose file starts three containers, all reading the same `.env`:
+
+| Service | Container | Ports | What it runs |
+|---|---|---|---|
+| `relay` | `hedera-json-rpc-relay` | `7546` | HTTP JSON-RPC server (`RPC_HTTP_ENABLED=true`, `RPC_WS_ENABLED=false`) |
+| `relay-ws` | `hedera-json-rpc-relay-ws` | `8546`, `8547` | WebSocket server on `8546`, health and metrics on `8547` (`RPC_HTTP_ENABLED=false`, `RPC_WS_ENABLED=true`) |
+| `redis` | `redis_cache` | `6379` | Shared cache for both relay containers (`REDIS_ENABLED=true`) |
+
+If you only need HTTP, start just the HTTP relay and Redis:
+
+```bash
+docker compose up -d relay redis
+```
+
+Verify HTTP with a chain-ID call:
 
 ```bash
 curl -X POST http://localhost:7546 \
   -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":"1","method":"eth_chainId","params":[null]}'
+  -d '{"jsonrpc":"2.0","id":"1","method":"eth_chainId","params":[]}'
 ```
 
 Expected response:
@@ -62,7 +88,7 @@ Expected response:
 {"jsonrpc":"2.0","id":"1","result":"0x128"}
 ```
 
-`0x128` is `296` in hex, which is Hedera testnet. If you see that, the relay is up and pointed at the right network.
+`0x128` is `296` in hex, which is Hedera testnet. The relay returns your `CHAIN_ID` setting as-is, so this response confirms the relay finished starting up (it reached the mirror node and, unless `READ_ONLY=true`, found a nonzero operator balance). It doesn't confirm that `CHAIN_ID`, `HEDERA_NETWORK`, and `MIRROR_NODE_URL` all point at the same network. To check a read against the mirror node, see [Sanity-check a configuration](/operators/json-rpc/configuration#sanity-check-a-configuration).
 
 ## Connect MetaMask or Hardhat
 

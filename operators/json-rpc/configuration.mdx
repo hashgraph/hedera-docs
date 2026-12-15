@@ -3,7 +3,11 @@ title: "JSON-RPC Configuration"
 description: "Environment variables and runtime tuning for the Hiero JSON-RPC Relay."
 ---
 
-The relay is configured through environment variables, typically supplied via a `.env` file at the project root or set directly in the container runtime. The variables below cover the ones you're most likely to need. The relay supports well over a hundred variables in total; for the complete list with defaults, see [`docs/configuration.md`](https://github.com/hiero-ledger/hiero-json-rpc-relay/blob/main/docs/configuration.md) in the repo.
+The relay is configured through environment variables, typically supplied via a `.env` file at the project root or set directly in the container runtime. The variables below cover the ones you're most likely to need. The relay supports well over a hundred variables in total; for the complete list, see [`docs/configuration.md`](https://github.com/hiero-ledger/hiero-json-rpc-relay/blob/main/docs/configuration.md) in the repo.
+
+<Info>
+  Defaults on this page come from the relay source ([`globalConfig.ts`](https://github.com/hiero-ledger/hiero-json-rpc-relay/blob/v0.83.0/src/config-service/services/globalConfig.ts) at v0.83.0). Some defaults in the upstream `docs/configuration.md` table are out of date; when they disagree, the source is what the relay runs.
+</Info>
 
 ## Network selection
 
@@ -11,25 +15,30 @@ The relay is configured through environment variables, typically supplied via a 
 |---|:---:|---|
 | `HEDERA_NETWORK` | yes | `mainnet`, `testnet`, `previewnet`, or an IP map for a custom network. |
 | `CHAIN_ID` | yes | Hex-encoded chain ID. `0x127` (mainnet, 295), `0x128` (testnet, 296), `0x129` (previewnet, 297), `0x12a` (local node, 298). |
-| `MIRROR_NODE_URL` | yes | Base URL of the mirror node REST API the relay reads from. Defaults to `""` (must be set). |
+| `MIRROR_NODE_URL` | yes | Base URL of the mirror node REST API the relay reads from. No default; must be set. |
 
 ## Operator account
 
 | Variable | Required | Description |
 |---|:---:|---|
-| `OPERATOR_ID_MAIN` | yes | Hedera account ID that pays for relay-issued transactions (e.g. `0.0.1234`). |
-| `OPERATOR_KEY_MAIN` | yes | Operator private key in the format specified by `OPERATOR_KEY_FORMAT`. Keep secret. |
-| `OPERATOR_KEY_FORMAT` | no | One of `DER`, `HEX_ECDSA`, `HEX_ED25519`. Defaults to `DER`. |
+| `OPERATOR_ID_MAIN` | yes, unless `READ_ONLY=true` | Hedera account ID that pays for relay-issued transactions (e.g. `0.0.1234`). |
+| `OPERATOR_KEY_MAIN` | yes, unless `READ_ONLY=true` | Operator **private** key in the format set by `OPERATOR_KEY_FORMAT`. Keep secret. Values starting with `302d` or `302a` are public keys and won't work. |
+| `OPERATOR_KEY_FORMAT` | no | One of `DER`, `HEX_ECDSA`, `HEX_ED25519`. Unset is treated as `DER`. |
+| `READ_ONLY` | no | Default `false`. When `true`, the relay serves reads only: `eth_sendRawTransaction` returns an unsupported-operation error, and the operator variables aren't needed. |
 
-The operator account pays for the relay's submitted transactions. It does not need a large balance unless you're serving high write volume.
+The operator account is the payer for every transaction the relay submits to the network, including the `EthereumTransaction` behind each `eth_sendRawTransaction` call. Unless `READ_ONLY=true`, the relay checks the operator balance at startup and exits if it is zero. To cap how much HBAR the operator spends, see [HBAR spending limits](#hbar-spending-limits).
 
 ## Listening interface
 
 | Variable | Default | Description |
 |---|:---:|---|
+| `RPC_HTTP_ENABLED` | `true` | Starts the HTTP JSON-RPC server. |
+| `RPC_WS_ENABLED` | `false` | Starts the WebSocket JSON-RPC server. At least one of `RPC_HTTP_ENABLED` and `RPC_WS_ENABLED` must be `true`. |
 | `SERVER_PORT` | `7546` | TCP port the HTTP JSON-RPC server listens on. |
+| `WEB_SOCKET_PORT` | `8546` | TCP port the WebSocket server listens on. |
+| `WEB_SOCKET_HTTP_PORT` | `8547` | Health and metrics port for the WebSocket server. Used only when `RPC_HTTP_ENABLED=false`; otherwise health and metrics are served on `SERVER_PORT`. |
 
-For the WebSocket server, use the `.env.ws.example` template; it ships with its own port and host settings on port `8546` by default.
+The WebSocket server doesn't start unless `RPC_WS_ENABLED=true`. The `.env.ws.example` template doesn't set it, so set it in `.env` or the container environment. The repo's `docker-compose.yml` runs HTTP and WebSocket as two separate containers and sets these flags for each (see [Setup](/operators/json-rpc/setup#run-with-docker-compose)).
 
 ## Rate limiting
 
@@ -44,7 +53,38 @@ IP-based rate limiting is **disabled by default**. Set `RATE_LIMIT_DISABLED=fals
 | `LIMIT_DURATION` | `60000` | Window length in milliseconds. |
 | `DEFAULT_RATE_LIMIT` | `200` | Fallback request limit for methods not assigned a specific tier. |
 
-Tune these based on traffic and how much operator HBAR you're willing to spend on writes.
+These limits count requests per IP. They don't cap how much HBAR the operator spends; for that, configure [HBAR spending limits](#hbar-spending-limits).
+
+## HBAR spending limits
+
+<Warning>
+  HBAR spending limits are **off by default** (`HBAR_RATE_LIMIT_TINYBAR=0`). With the default configuration, nothing stops a public relay from spending the operator's entire balance on transaction fees. Set a total budget before you expose a relay that accepts writes.
+</Warning>
+
+The HBAR limiter tracks what the operator spends on transactions the relay submits. It applies two checks: a total budget for the operator, and a per-signer budget based on a spending plan tier. When either budget is used up, the relay rejects the transaction with error code `-32606` (`HBAR Rate limit exceeded`). All budgets reset at the end of each `HBAR_RATE_LIMIT_DURATION` window.
+
+| Variable | Default | Description |
+|---|:---:|---|
+| `HBAR_RATE_LIMIT_TINYBAR` | `0` | Total operator budget per window, in tinybars. `0` or less turns the HBAR limiter off. |
+| `HBAR_RATE_LIMIT_DURATION` | `86400000` | Window length in milliseconds (24 hours). |
+| `HBAR_RATE_LIMIT_BASIC` | `300000000` | Per-signer budget for the `BASIC` tier, in tinybars (3 HBAR). |
+| `HBAR_RATE_LIMIT_EXTENDED` | `100000000` | Per-signer budget for the `EXTENDED` tier, in tinybars (1 HBAR). |
+| `HBAR_RATE_LIMIT_PRIVILEGED` | `270000000` | Per-signer budget for the `PRIVILEGED` tier, in tinybars (2.7 HBAR). |
+| `HBAR_SPENDING_PLANS_CONFIG` | `spendingPlansConfig.json` | Spending plans to preload: a path to a JSON file (resolved from the relay's working directory, `/home/node/app` in the Docker image) or the JSON array itself. |
+
+For each transaction, the relay looks up a spending plan by the signer's EVM address, then by the client's IP address. If neither has a plan, the relay creates a `BASIC` plan for the signer's EVM address. To give specific signers or clients a different tier, list them in the spending plans file. Each plan needs an `id`, a `name`, a `subscriptionTier` (`BASIC`, `EXTENDED`, or `PRIVILEGED`), and at least one of `evmAddresses` or `ipAddresses`. The repo ships [`spendingPlansConfig.example.json`](https://github.com/hiero-ledger/hiero-json-rpc-relay/blob/v0.83.0/spendingPlansConfig.example.json) as a starting point:
+
+```json
+[
+  {
+    "id": "c758c095-342c-4607-9db5-867d7e90ab9d",
+    "name": "partner name",
+    "evmAddresses": ["0x123", "0x124"],
+    "ipAddresses": ["127.0.0.1", "128.0.0.1"],
+    "subscriptionTier": "PRIVILEGED"
+  }
+]
+```
 
 ## Caching
 

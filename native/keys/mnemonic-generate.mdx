@@ -32,15 +32,16 @@ console.log(mnemonic)
 ```
 
 
-```java Go
+```go Go
 //Generate 24 word mnemonic
-mnemonic24, err := hedera.GenerateMnemonic()
+mnemonic24, err := hedera.GenerateMnemonic24()
 
 if err != nil {
   panic(err)
 }
 
-privateKey, err := mnemonic24.ToPrivateKey( /* passphrase */ "")
+//Derive the ECDSA private key at index 0
+privateKey, err := mnemonic24.ToStandardECDSAsecp256k1PrivateKey( /* passphrase */ "", 0)
 
 if err != nil {
     panic(err)
@@ -48,7 +49,7 @@ if err != nil {
 
 publicKey := privateKey.PublicKey()
 
-fmt.Printf("mnemonic = %v\n", mnemonic)
+fmt.Printf("mnemonic = %v\n", mnemonic24)
 
 //v2.0.0
 ```

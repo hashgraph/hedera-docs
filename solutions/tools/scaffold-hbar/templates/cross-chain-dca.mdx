@@ -1,0 +1,192 @@
+---
+title: "Cross-chain DCA"
+description: "A contract on Hedera schedules each dollar-cost averaging run itself with the Schedule Service and sends it to Ethereum Sepolia over Axelar GMP, where a Uniswap v3 swap buys the target token."
+---
+
+Dollar-cost average into a token on another chain, driven from Hedera. A plan on Hedera says how much USDC to swap, for which token and how often. Each run is a scheduled call the contract books for itself, with no keeper or cron job. The run sends a message over Axelar to Ethereum Sepolia, where the template's executor swaps USDC on Uniswap v3.
+
+<Card title="Get the code" icon="github" href="https://github.com/hedera-dev/scaffold-hbar/tree/templates/cross-chain-dca">
+  `npx scaffold-hbar@latest --template cross-chain-dca`
+</Card>
+
+<Warning>
+The template's contracts, frontend and tooling are experimental and have not been audited. Do not use them in production without your own security review.
+</Warning>
+
+## Overview
+
+Two contracts run on each chain. On Hedera, `DcaOrchestrator` holds the plans and schedules their runs, and `AxelarMessageSender` hands each run to Axelar. On Sepolia, `AxelarMessageReceiver` accepts messages only from that sender, and `DcaExecutor` holds the USDC and swaps it.
+
+```text
+ Hedera testnet                                    Axelar                Ethereum Sepolia
+ ──────────────                                    ──────                ────────────────
+ Schedule Service (0x16b)
+   └─▶ DcaOrchestrator.executeDca(planId)
+         ├─ AxelarMessageSender.send{fee}
+         │    ├─ gas service: pays relay gas
+         │    └─ gateway: callContract ──────────▶ verify, relay ──────▶ AxelarMessageReceiver._execute
+         │                                                                 └─ DcaExecutor.handleDcaExecution
+         │                                                                      └─ Uniswap v3: USDC → target token
+         └─ scheduleCall(next run)
+```
+
+| Component | Technology |
+| - | - |
+| Scheduling | Hedera Schedule Service system contract at `0x16b` ([HIP-1215](https://hips.hedera.com/hip/hip-1215)): `hasScheduleCapacity`, `scheduleCall` |
+| Messaging | [Axelar GMP](https://docs.axelar.dev/dev/general-message-passing/overview/): `callContract` on Hedera, `AxelarExecutable` on Sepolia, relay gas paid in HBAR |
+| Swap | Uniswap v3 `exactInputSingle`, 0.3% pool, USDC in, any token out (WETH by default) |
+| Contracts | Hardhat, deployed by scripts rather than `hardhat-deploy`, two contracts per chain |
+| Frontend | A Next.js dashboard at `/dca`: create and cancel plans, see runs on both chains |
+| Networks | Hedera testnet and Ethereum Sepolia |
+
+## Prerequisites
+
+* Node.js 22.23.4 or later on the 22.x line, Yarn, and Git
+* A Hedera testnet account with an **ECDSA** key and about 30 HBAR, from the [Hedera Portal](https://portal.hedera.com). It deploys the Hedera contracts and funds the orchestrator with 20 HBAR.
+* An Ethereum Sepolia account with a little Sepolia ETH and at least 5 USDC from the [Circle faucet](https://faucet.circle.com)
+* A Sepolia RPC URL, for example from [Alchemy](https://dashboard.alchemy.com). Copy the **Ethereum Sepolia** endpoint: a mainnet URL stops the deploy with `HH101: Hardhat was set to use chain id 11155111, but connected to a chain with id 1`.
+* An [Etherscan API key](https://etherscan.io/myapikey), used to verify the Sepolia contracts
+
+## Project structure
+
+```text
+packages/hardhat/
+  contracts/hedera/DcaOrchestrator.sol          plans, scheduling, one run per call
+  contracts/hedera/AxelarMessageSender.sol      pays relay gas, calls the Axelar gateway
+  contracts/sepolia/AxelarMessageReceiver.sol   accepts messages from the Hedera sender only
+  contracts/sepolia/DcaExecutor.sol             holds USDC, swaps on Uniswap v3
+  scripts/deployAll.ts                          the 10-step deploy behind yarn hardhat:deploy
+  scripts/hedera/, scripts/sepolia/             each step on its own, plus plan and withdraw scripts
+  test/hedera/, test/sepolia/                   unit tests with mocked Axelar, Uniswap and Schedule Service
+
+packages/nextjs/
+  app/dca/page.tsx                              the dashboard
+```
+
+## Set up and deploy
+
+Create the project and generate a key for each chain. `account:generate` asks which chain the key is for; run it twice and choose **Hedera**, then **ETH (Sepolia)**. Both keys are stored encrypted in `packages/hardhat/.env`.
+
+```bash
+npx scaffold-hbar@latest --template cross-chain-dca
+cd <project>
+yarn hardhat:account:generate    # or yarn hardhat:account:import, once per chain
+yarn hardhat:account             # shows both addresses to fund
+```
+
+Fund both addresses, then run the unit tests and the deploy:
+
+```bash
+yarn hardhat:hedera:test
+yarn hardhat:sepolia:test
+yarn hardhat:deploy
+```
+
+`yarn hardhat:deploy` asks for the Sepolia RPC URL and the Etherscan API key the first time and saves them to `.env`. It asks for both key passwords on every run, shows the configuration, and waits for you to confirm. Then it runs 10 steps and stops at the first one that fails:
+
+| Step | What it does |
+| - | - |
+| 1 | Compiles the contracts |
+| 2 | Deploys `AxelarMessageSender` and `DcaOrchestrator` to Hedera testnet, and lets only the orchestrator call the sender |
+| 3 | Deploys `DcaExecutor` and `AxelarMessageReceiver` to Sepolia, and lets only the receiver call the executor |
+| 4–5 | Wires the two chains: the receiver's address becomes the sender's destination, and the sender's address the receiver's expected source |
+| 6 | Sends `ORCHESTRATOR_FUND_AMOUNT` (20 HBAR) to `DcaOrchestrator` |
+| 7 | Sends `FUND_USDC_AMOUNT` (5 USDC) to `DcaExecutor` |
+| 8 | Creates a first plan: 1 USDC to WETH every 60 seconds, 3 runs |
+| 9–10 | Verifies the Hedera contracts on Sourcify and the Sepolia ones on Etherscan |
+
+On testnet the Hedera deploys used about 0.78M gas (`AxelarMessageSender`) and 1.06M gas (`DcaOrchestrator`), and creating the plan used 1.6M. The whole Sepolia side cost less than 0.0001 Sepolia ETH in December 2026. The addresses go to `packages/hardhat/config/deployed-addresses.json` and `packages/nextjs/contracts/deployedContracts.ts`.
+
+**You should see** `✔  Deployment complete.`, and about a minute later the plan's first run. Start the dashboard:
+
+```bash
+yarn next:dev    # http://localhost:3000/dca
+```
+
+## Create a plan
+
+A plan is created on Hedera and books its own first run:
+
+```solidity
+function createPlan(
+    uint256 amountPerExecution,   // USDC per run, 6 decimals
+    uint256 feeForSender,         // HBAR per run for Axelar relay gas, in tinybars
+    uint256 intervalSeconds,
+    address targetToken,          // token to buy on Sepolia
+    uint256 minAmountOut,         // smallest swap output to accept
+    uint64 maxExecutions          // 0 = no limit
+) external returns (uint256 planId);
+```
+
+On the dashboard, connect a wallet on Hedera testnet and fill in **Create Plan**: **Amount per execution (USDC)**, **Relay fee per execution (HBAR)**, **Interval (seconds)** (at least 60), **Max executions (0 = unlimited)** and **Target token address (Sepolia)**, which defaults to Sepolia WETH. Press **Create DCA Plan**. The form sends a `minAmountOut` of 0.
+
+From the command line, `yarn hardhat:hedera:plan:create` creates one with `AMOUNT_PER_EXECUTION`, `FEE_FOR_SENDER`, `INTERVAL_SECONDS`, `TARGET_TOKEN`, `MIN_AMOUNT_OUT` and `MAX_EXECUTIONS` from the environment, or the defaults of the first plan.
+
+**Active Plans** lists every plan with its runs (`count / max`) and status. The plan's owner can press **Cancel**, which stops it before its next run.
+
+## What happens in a run
+
+`createPlan` and each run call `scheduleCall` on the Schedule Service, which books `executeDca(planId)` for a future second. When that second comes, the network runs the call with the orchestrator as the payer:
+
+1. `executeDca` checks that the plan is active and that its interval has passed since the last run, then records the run and emits `ExecutionTriggered`.
+2. It calls `AxelarMessageSender.send` with `feeForSender` in HBAR. The sender pays that to Axelar's gas service for the relay and calls `callContract` on the gateway with the plan ID, amount, target token and `minAmountOut`.
+3. Unless the plan has reached `maxExecutions`, it schedules the next run.
+4. Axelar verifies the message and delivers it to `AxelarMessageReceiver` on Sepolia, which checks that it came from `hedera` and from the template's sender, then calls `DcaExecutor`.
+5. `DcaExecutor` swaps the amount of USDC it holds into the target token on Uniswap v3 and emits `SwapExecuted`.
+
+Each run is booked five seconds after the interval ends (`SCHEDULE_DELAY_SECONDS`). On Hedera, `block.timestamp` is the start of the block, which can be a second or two before the consensus time the call runs at. A run booked for the exact end of the interval could fail its own interval check.
+
+On testnet a run used about 1.53M gas on Hedera and cost the orchestrator 3.88 HBAR: 2.88 HBAR of gas and the 1 HBAR relay fee. Axelar refunded the unused 0.78 HBAR of relay gas to the orchestrator. The swap on Sepolia used 0.32M gas and bought 0.0000241 WETH for 1 USDC. From the run on Hedera to the swap on Sepolia took 206 seconds.
+
+The **Execution Log** shows the last 10,000 blocks of each chain: **Hedera — Execution Triggers** and **Sepolia — Swap Executions**. The dashboard reads Sepolia through `NEXT_PUBLIC_SEPOLIA_RPC_URL` in `packages/nextjs/.env`, or a public RPC if it's empty. Alchemy's free tier doesn't work here: it limits `eth_getLogs` to 10 blocks.
+
+## Keep the orchestrator funded
+
+`DcaOrchestrator` pays for every run of every plan. Before it runs a scheduled call, the network checks that the payer can cover the call's whole 4,000,000 gas limit plus the relay fee, about **8.5 HBAR** on testnet, then charges only the gas used.
+
+A run that fails this check never reaches the contract. The network records it as `INSUFFICIENT_PAYER_BALANCE`, `executeDca` doesn't run, and no next run is booked. The plan still shows as active, but nothing is scheduled.
+
+The deploy sends 20 HBAR, enough for the first plan's 3 runs. Top up before creating longer plans:
+
+```bash
+ORCHESTRATOR_FUND_AMOUNT=30 yarn hardhat:hedera:fund
+```
+
+To restart a stopped plan, call `executeDca(planId)` from any account once the interval has passed, for example from **Debug Contracts**. It runs like a scheduled run and books the next one. `reschedule(planId)` covers a different case: the plan's owner calls it when booking the next run failed inside `executeDca`, which sets `needsReschedule`.
+
+## Manage from the command line
+
+| Command | What it does |
+| - | - |
+| `yarn hardhat:hedera:plan:latest` | Shows the latest plan |
+| `yarn hardhat:hedera:plan:cancel` | Cancels the plan in `CANCEL_PLAN_ID` |
+| `yarn hardhat:hedera:plan:reschedule` | Calls `reschedule` for the plan in `PLAN_ID` |
+| `yarn hardhat:sepolia:balance:check` | Shows the executor's ETH, USDC and WETH |
+| `yarn hardhat:hedera:withdraw:orchestrator`, `:sender` | Withdraws HBAR from the Hedera contracts to the deployer |
+| `yarn hardhat:sepolia:withdraw:executor`, `:receiver` | Withdraws tokens and ETH from the Sepolia contracts to the deployer |
+
+## What this template simplifies
+
+* **The bought tokens stay in `DcaExecutor`.** The swap's recipient is the executor, not the plan's owner, and only the deployer can withdraw. A real product would track balances per plan and pay out to the owner.
+* **The USDC is shared and pre-funded.** The executor swaps from its own balance, funded by the deployer. Plans don't bring their own USDC.
+* **Anyone can create a plan.** `createPlan` is open, and every plan spends the orchestrator's HBAR and the executor's USDC.
+* **Anyone can trigger a due run.** `executeDca` is public. The interval check stops early calls, not outside ones.
+* **No slippage protection by default.** The dashboard and the deploy send a `minAmountOut` of 0, so a swap accepts any price.
+* **One route, testnet only.** The sender is wired to one receiver on Ethereum Sepolia, and the swap to Sepolia's Uniswap v3 0.3% pool.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Hedera Schedule Service" icon="clock" href="/evm/hedera-services/system-contracts/schedule-service">
+    The system contract the orchestrator calls, with every function and its costs.
+  </Card>
+  <Card title="Payments Scheduler" icon="calendar" href="/solutions/tools/scaffold-hbar/templates/payments-scheduler">
+    The same self-scheduling pattern running a strategy on Hedera alone.
+  </Card>
+  <Card title="Axelar General Message Passing" icon="tower-broadcast" href="https://docs.axelar.dev/dev/general-message-passing/overview/">
+    How Axelar verifies and delivers a contract call to another chain.
+  </Card>
+  <Card title="Built-in Templates" icon="layer-group" href="/solutions/tools/scaffold-hbar/templates/index">
+    The other templates that ship with Scaffold HBAR.
+  </Card>
+</CardGroup>

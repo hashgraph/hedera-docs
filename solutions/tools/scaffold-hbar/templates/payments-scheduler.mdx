@@ -184,6 +184,8 @@ nextSchedule = scheduleAddr;
 
 This transaction is the most expensive one you sign: about 1.47M gas, roughly 2.9 HBAR on testnet. Calls to the Schedule Service cost far more gas than ordinary EVM work.
 
+It doesn't include token association: the vault associates with the token during its first run, which costs about 4.1 HBAR instead of 2.9. See [What a run costs](#what-a-run-costs).
+
 **You should see** **DCA Active** on the status card and the pending schedule's address under **Schedule Controls**.
 
 ### Step 2: The vault runs and books the next run

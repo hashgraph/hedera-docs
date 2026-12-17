@@ -76,6 +76,33 @@ The comments are the agent's reasoning from `wizard`, kept so the next person to
 
 ---
 
+## Secrets
+
+A run involves three separate secrets, and the harness reads none of them from a file.
+
+**Claude Code credentials.** Either a subscription login — run `claude` once and log in — or `ANTHROPIC_API_KEY` exported in your shell. A subscription login lives in `~/.claude`, which is the one part of your home directory the sandboxed judge is still allowed to read, so both agents in a run can authenticate.
+
+**The operator account**, for specs that sign anything. Export both values in the shell you run `harness run` from:
+
+```bash
+export HEDERA_OPERATOR_ID=0.0.12345
+export HEDERA_OPERATOR_KEY=302e...
+```
+
+The harness loads no `.env` file of its own, so the same key sitting in your project's `.env` does not reach it — the doctor stage reports "no wallet" while the key is right there in the repo. Export it as well.
+
+<Warning>
+Use a throwaway Hedera testnet account, funded from the [faucet](https://portal.hedera.com/faucet). The key is handed to the judging agent, which imports it into the running app in a real browser — scaffolded Hedera apps keep a burner key in `localStorage` — so it ends up wherever that browser profile does. Never use a mainnet key, even though `HEDERA_NETWORK` accepts `mainnet`.
+</Warning>
+
+**Your app's own `.env`**, which is yours to write before the first run. The doctor stage installs, builds, and serves the untouched repo, so an app that cannot start without `.env` fails its baseline — and that failure reports the command as wrong or the project as broken, which is not the same as telling you a variable is missing. Copy the project's `.env.example` and fill it in first.
+
+Between runs, watch for new lines in `.env.example`. The building agent is refused every write to a real `.env`, so that is where it records a variable the feature needs; copying it across is yours to do, and an attempt that depends on it keeps failing until you have.
+
+In CI, all three are job secrets. Nothing in a run reads a secret off disk, so there is no file to mount — export them into the step that calls `harness run`.
+
+---
+
 ## Environment variables
 
 Machine-level settings are environment variables, deliberately kept out of `harness.yaml`, which is shared with everyone who clones the repo.

@@ -60,7 +60,7 @@ No project yet? Create one with [Scaffold HBAR](/solutions/tools/scaffold-hbar/i
 The `doctor` stage checks the repo-side ones — git, a clean tree, your `harness.yaml` commands, the browser, and your Hedera account — and tells you exactly which is missing. Node and your Claude Code credentials are not among them: those fail where they are used.
 
 <Info>
-Specs that write to the network need a funded Hedera **testnet** account. Export `HEDERA_OPERATOR_ID` and `HEDERA_OPERATOR_KEY` in the shell that runs the harness; the harness passes the key to the judging agent and scrubs it from every artifact it writes. Read-only specs need neither.
+Specs that write to the network need a funded Hedera **testnet** account. Export `HEDERA_OPERATOR_ID` and `HEDERA_OPERATOR_KEY` in the shell that runs the harness — it loads no `.env` of its own, so a key in your project's `.env` does not reach it. The harness passes the key to the judging agent and scrubs it from every artifact it writes. Read-only specs need neither. [Secrets](/solutions/tools/hedera-harness/reference#secrets) covers all three of a run's secrets, including your app's own `.env`, which has to exist before the first run.
 </Info>
 
 ### Install

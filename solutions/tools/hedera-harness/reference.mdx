@@ -97,7 +97,7 @@ Use a throwaway Hedera testnet account, funded from the [faucet](https://portal.
 
 **Your app's own `.env`**, which is yours to write before the first run. The doctor stage installs, builds, and serves the untouched repo, so an app that cannot start without `.env` fails its baseline — and that failure reports the command as wrong or the project as broken, which is not the same as telling you a variable is missing. Copy the project's `.env.example` and fill it in first.
 
-Between runs, watch for new lines in `.env.example`. The building agent is refused every write to a real `.env`, so that is where it records a variable the feature needs; copying it across is yours to do, and an attempt that depends on it keeps failing until you have.
+Between runs, watch for new lines in `.env.example`. The building agent is refused writes to a real `.env` — as a path and in the obvious shell commands — so that is where it records a variable the feature needs; copying it across is yours to do, and an attempt that depends on it keeps failing until you have.
 
 In CI, all three are job secrets. Nothing in a run reads a secret off disk, so there is no file to mount — export them into the step that calls `harness run`.
 

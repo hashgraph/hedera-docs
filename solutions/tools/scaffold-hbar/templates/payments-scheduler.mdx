@@ -1,6 +1,6 @@
 ---
 title: "Payments Scheduler"
-description: "A vault that runs a pluggable strategy on a fixed interval through the Hedera Schedule Service and books its own next run, with a dollar-cost-averaging strategy on MemeJob as the example. No keepers, bots or cron jobs."
+description: "Run a ScheduledVault on a fixed interval through the Hedera Schedule Service, with a MemeJob dollar-cost-averaging strategy and no off-chain keepers."
 ---
 
 Run an on-chain action on a fixed interval with nothing off-chain driving it. A `ScheduledVault` holds the funds, asks the [Hedera Schedule Service](/evm/hedera-services/system-contracts/schedule-service) to call it back, runs a strategy each time it is called, and books the next call itself. The example strategy buys (or sells) a fixed amount of a MemeJob token on every run: dollar-cost averaging.

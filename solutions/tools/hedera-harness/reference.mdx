@@ -89,6 +89,7 @@ Machine-level settings are environment variables, deliberately kept out of `harn
 | `HEDERA_OPERATOR_ID` | A funded account the app can sign with. The doctor stage checks it exists and holds a balance |
 | `HEDERA_OPERATOR_KEY` | Its private key. Passed to the judge to import into the app, and scrubbed from every artifact. The harness never signs with it |
 | `HEDERA_SKILLS_DIR` | Extra skill plugins, for a project that ships none of its own. Unset by default — a scaffolded project carries its skills in `.claude/skills/` and they load automatically |
+| `PLAYWRIGHT_BROWSERS_PATH` | Where the browser lives, when it is not in Playwright's default cache. Both the doctor stage's check and what the sandboxed judge is allowed to read follow it |
 | `NO_COLOR` | Turns colour off. Already off when stdout is not a terminal, so piping or redirecting needs nothing |
 
 <Warning>
@@ -103,6 +104,8 @@ Machine-level settings are environment variables, deliberately kept out of `harn
 .harness/runs/<timestamp>/
   events.jsonl         every event of the run, one JSON object per line
   spec.md              what the run was asked to build
+  install-fingerprint.txt  the manifests as they were, so a later attempt skips
+                       a reinstall nothing has invalidated
   baseline/            install.txt, build.txt, test.txt, serve.txt — from before
                        the agent touched anything
   attempt-N/

@@ -37,6 +37,314 @@ Visit the [Hedera status page](https://status.hedera.com/) for the latest versio
 
 
 
+
+
+## [v0.169.1](https://github.com/hiero-ledger/hiero-mirror-node/releases/tag/v0.169.1)
+
+<Accordion title="Dependency Upgrades">
+  * Upgrade Node.js to 26.15.1 (0.169) [#14917](https://github.com/hiero-ledger/hiero-mirror-node/pull/14917)
+</Accordion>
+
+## [v0.169.0](https://github.com/hiero-ledger/hiero-mirror-node/releases/tag/v0.169.0)
+
+### CLPR
+
+The main focus in this release was on adding initial support for [HIP-1535](https://hips.hedera.com/#hip-1535) CLPR. The remaining database and importer work was integrated allowing for ingestion of CLPR related transactions. A new CLPR message partition lookup was added to ensure efficient retrieval of messages in the distributed database. Four new CLPR REST APIs were added including the get endpoint-manifests, get the ledger configuration, list connectors, and list channels:
+
+#### GET `/api/v1/clpr/configuration`
+
+```json
+{
+  "chain_id": "eip155:1",
+  "consensus_timestamp": "1726874345.123456789",
+  "initial_trust_anchor": "0x3344...",
+  "initial_trust_anchor_id": "0x9f8e...",
+  "protocol_version": 1,
+  "service_address": "0x000000000000000000000000000000000000016e",
+  "throttles": {
+    "max_gas_per_message": 15000000,
+    "max_local_endpoints": 39,
+    "max_message_payload_bytes": 65536,
+    "max_messages_per_bundle": 1000,
+    "max_peer_endpoints": 39,
+    "max_queue_depth": 10000,
+    "max_sync_bytes": 4194304
+  }
+}
+```
+
+#### GET `/api/v1/clpr/endpoint-manifest`
+
+```json
+{
+  "consensus_timestamp": "1726874345.123456789",
+  "endpoints": [{
+      "service_endpoint": { "ip_address": "10.0.0.5", "port": 50211 }
+  }],
+  "service_address": "0x000000000000000000000000000000000000016e",
+  "version": 3
+}
+```
+
+
+#### GET `/api/v1/clpr/channels`
+
+```json
+{
+  "channels": [
+    {
+      "acked_message_id": 47,
+      "chain_id": "eip155:1",
+      "channel_context": "0x1a2b3c...0000016e",
+      "channel_id": "0x1a2b3c...",
+      "config_proof_bytes": "0x1122...",
+      "created_timestamp": "1726874200.000000000",
+      "endpoint_manifest": {
+        "endpoints": [
+          {
+            "service_endpoint": { "ip_address": "10.0.0.5", "port": 50211 }
+          }
+        ],
+        "version": 3
+      },
+      "endpoint_manifest_proof_bytes": "0x3344...",
+      "endpoint_manifest_version": 3,
+      "last_config_timestamp": "1726874345.123456789",
+      "next_message_id": 48,
+      "ownership_commitment": "0x7ab3f1...",
+      "peer_config_timestamp": "1726874300.000000000",
+      "peer_throttles": {
+        "max_gas_per_message": 15000000,
+        "max_local_endpoints": 39,
+        "max_message_payload_bytes": 8192,
+        "max_messages_per_bundle": 100,
+        "max_peer_endpoints": 39,
+        "max_queue_depth": 1000,
+        "max_sync_bytes": 4194304
+      },
+      "public_key": "0x04a1b2c3...",
+      "received_message_id": 52,
+      "received_running_hash": "0xbb22...",
+      "sent_running_hash": "0xaa11...",
+      "signature": "0x9f8e7d6c...",
+      "signature_scheme": "ED25519",
+      "status": "ACTIVE",
+      "timestamp": {
+        "from": "1726874345.123456789",
+        "to": null
+      },
+      "trust_anchor": "0x3344...",
+      "trust_anchor_id": "0x9f8e...",
+      "verifier_contract_id": "0.0.456",
+      "verifier_fingerprint": "0x55aabb..."
+    }
+  ],
+  "links": {
+    "next": "/api/v1/clpr/channels?timestamp=lt:1726874345.123456789"
+  }
+}
+```
+
+#### GET `/api/v1/clpr/channels/{channelId}/connectors`
+
+```json
+{
+  "connectors": [
+    {
+      "admin_key": {
+        "_type": "ED25519",
+        "key": "302a300506032b6570032100e5b2…"
+      },
+      "channel_id": "0x1a2b3c...",
+      "commitment": "0x9c2e4a...",
+      "connector_contract_id": "0.0.789",
+      "connector_id": "0x4d5e6f...",
+      "created_timestamp": "1726874345.123456789",
+      "in_flight_message_count": 2,
+      "locked_stake": "100000000",
+      "public_key": "0x04a1b2c3...",
+      "salt": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "signature": "0x9f8e7d6c...",
+      "signature_scheme": "ED25519",
+      "slash_count": 0,
+      "stake_recipient_id": null,
+      "status": "ACTIVE",
+      "timestamp": {
+        "from": "1726874345.123456789",
+        "to": null
+      }
+    }
+  ],
+  "links": {
+    "next": "/api/v1/clpr/channels/0x1a2b3c.../connectors?timestamp=lt:1726874345.123456789"
+  }
+}
+```
+
+Note: These APIs are currently disabled on testnet and mainnet until CLPR becomes available in those environments.
+
+### EVM Debug APIs
+
+As part of [HIP-1485](https://hips.hedera.com/#hip-1485) EVM Debug APIs, a new `POST /api/v1/contracts/simulate` REST API was added. This API is intended as REST implementation of `eth_simulateV1` which is an Ethereum JSON-RPC method that executes one or more simulated blocks of transactions on top of a chosen base block, without submitting anything to the chain. It supports state and block overrides and returns per-call results (return data, logs, gas used, errors). This API is currently disabled by default as we perform additional testing on it.
+
+#### POST `/api/v1/contracts/simulate`
+
+```json
+{
+    "block": "latest",
+    "block_state_calls": [
+        {
+            "block_override": {
+                "base_fee_per_gas": 0,
+                "blob_base_fee": 1,
+                "block_number": 20784967,
+                "fee_recipient": "0x0000000000000000000000000000000000000062",
+                "gas_limit": 15000000,
+                "prev_randao": 123456797,
+                "time": 1793619311
+            },
+            "calls": [
+                {
+                    "access_list": [
+                        {
+                            "address": "0xde0b295669a9fd93d5f28d9ec85e40f4cb697bae",
+                            "storage_keys": [
+                                "0x0000000000000000000000000000000000000000000000000000000000000003"
+                            ]
+                        }
+                    ],
+                    "authorization_list": [
+                        {
+                            "address": "0x1111111111111111111111111111111111111111",
+                            "chain_id": "0x127",
+                            "nonce": 5,
+                            "r": "0x2222222222222222222222222222222222222222222222222222222222222222",
+                            "s": "0x3333333333333333333333333333333333333333333333333333333333333333",
+                            "y_parity": "0x1"
+                        }
+                    ],
+                    "data": "0x45848dfc",
+                    "from": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+                    "gas": 100000,
+                    "gas_price": 15,
+                    "nonce": 3,
+                    "to": "0x014d023e954bAae7F21E56ed8a5d81b12902684D",
+                    "value": 1
+                }
+            ],
+            "state_overrides": [
+                {
+                    "address": "0x00000000000000000000000000000000000004e4",
+                    "balance": 1208925819,
+                    "code": "0x602a60005260206000f3",
+                    "nonce": 1,
+                    "state": [],
+                    "state_diff": [
+                        {
+                            "key": "0x0000000000000000000000000000000000000000000000000000000000000002",
+                            "value": "0x000000000000000000000000000000000000000000000000000000000000270f"
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "trace_transfers": true
+}
+```
+
+```json
+{
+    "result": [
+        {
+            "error": {},
+            "gas_used": 29442,
+            "logs": [
+                {
+                    "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                    "block_hash": "0x5e28f54a56dc9df973a058cd54b3eeef8c67a1a613cb5db1df8a0a434c931d56",
+                    "block_number": 20784967,
+                    "data": "0x0000000000000000000000000000000000000000000000000000000000000001",
+                    "index": 1,
+                    "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x000000000000000000000000c000000000000000000000000000000000000000",
+                        "0x000000000000000000000000c000000000000000000000000000000000000002"
+                    ],
+                    "transaction_hash": "0xf0182201606ec03701ba3a07d965fabdb4b7d06b424f226ea7ec3581802fc6fa",
+                    "transaction_index": 1
+                }
+            ],
+            "return_data": "0x",
+            "success": true
+        }
+    ]
+}
+```
+
+### Other
+
+Documentation on the Importer architecture was added to the [docs](docs/importer/architecture.md) folder including the overall flow and how it varies for record stream vs block stream.
+
+As usual, there were a number of important security fixes in this release. We recommend operators upgrade as soon as possible.
+
+<Accordion title="Enhancements">
+  * Avoid full table scan when looking up a block by hash [#14875](https://github.com/hiero-ledger/hiero-mirror-node/pull/14875)
+  * Add testnet initial LedgerIdPublicationTransaction [#14872](https://github.com/hiero-ledger/hiero-mirror-node/pull/14872)
+  * Enhance logging on unparsable address book public key [#14869](https://github.com/hiero-ledger/hiero-mirror-node/pull/14869)
+  * Add CLPR message partition lookup [#14846](https://github.com/hiero-ledger/hiero-mirror-node/pull/14846)
+  * Support 2MiB huge pages for postgres shared memory [#14843](https://github.com/hiero-ledger/hiero-mirror-node/pull/14843)
+  * Bump hedera-app to 0.80.0-rc6 [#14842](https://github.com/hiero-ledger/hiero-mirror-node/pull/14842)
+  * Enhance error handling for reading node directories in importer [#14831](https://github.com/hiero-ledger/hiero-mirror-node/pull/14831)
+  * Derive Ethereum gas allowance in acceptance test [#14827](https://github.com/hiero-ledger/hiero-mirror-node/pull/14827)
+  * Improvements in monitor logging [#14817](https://github.com/hiero-ledger/hiero-mirror-node/pull/14817)
+  * Allow unknown properties in web3 APIs [#14812](https://github.com/hiero-ledger/hiero-mirror-node/pull/14812)
+  * Enhance conversion logic from weibars to tinybars in web3 [#14811](https://github.com/hiero-ledger/hiero-mirror-node/pull/14811)
+  * Remove ContractCallContext usage from controller level [#14810](https://github.com/hiero-ledger/hiero-mirror-node/pull/14810)
+  * HIP-1056 Persist EvmTraceData error details [#14804](https://github.com/hiero-ledger/hiero-mirror-node/pull/14804)
+  * Tune RestRequestLatency, ImporterQueryLatency and ImporterRecordParse Latency alerts [#14797](https://github.com/hiero-ledger/hiero-mirror-node/pull/14797)
+  * Intercept SQL statements at DataSource level instead via Hibernate [#14792](https://github.com/hiero-ledger/hiero-mirror-node/pull/14792)
+  * Added CLPR endpoint-manifest and ledger configuration API [#14695](https://github.com/hiero-ledger/hiero-mirror-node/pull/14695)
+  * feat: Added CLPR connector API [#14691](https://github.com/hiero-ledger/hiero-mirror-node/pull/14691)
+  * Clpr channel API [#14689](https://github.com/hiero-ledger/hiero-mirror-node/pull/14689)
+  * feat(clpr): Add remaining transaction handlers and full-pipeline E2E coverage [#14636](https://github.com/hiero-ledger/hiero-mirror-node/pull/14636)
+  * HIP-1485 Add POST /api/v1/contracts/simulate to web3 [#13931](https://github.com/hiero-ledger/hiero-mirror-node/pull/13931)
+</Accordion>
+
+<Accordion title="Bug Fixes">
+  * Add pessimistic entity selection by evm_address (0.169) [#14907](https://github.com/hiero-ledger/hiero-mirror-node/pull/14907)
+  * Fix CLPR schema revision failing on temp table type dependencies (cherry-pick) [#14893](https://github.com/hiero-ledger/hiero-mirror-node/pull/14893)
+  * Fix rest arm64 image build crash under qemu [#14874](https://github.com/hiero-ledger/hiero-mirror-node/pull/14874)
+  * Support token airdrop transactions in POST /api/v1/network/fees STATE mode [#14870](https://github.com/hiero-ledger/hiero-mirror-node/pull/14870)
+  * Debit scheduled approved transfers from the schedule payer's allowance [#14867](https://github.com/hiero-ledger/hiero-mirror-node/pull/14867)
+  * Raise importer protobuf max depth above consensus node limit [#14854](https://github.com/hiero-ledger/hiero-mirror-node/pull/14854)
+  * Add validation to the system file read retry mechanism [#14851](https://github.com/hiero-ledger/hiero-mirror-node/pull/14851)
+  * Multi-cluster improvement [#14847](https://github.com/hiero-ledger/hiero-mirror-node/pull/14847)
+  * Enhance `AccountInfoKeyMigration` to update broader amount of accounts [#14824](https://github.com/hiero-ledger/hiero-mirror-node/pull/14824)
+  * Fix schedule executed timestamp for rolled-back scheduled executions [#14821](https://github.com/hiero-ledger/hiero-mirror-node/pull/14821)
+  * Fix web3 gas estimation perf regression [#14815](https://github.com/hiero-ledger/hiero-mirror-node/pull/14815)
+  * Resolve account by alias in block stream [#14803](https://github.com/hiero-ledger/hiero-mirror-node/pull/14803)
+</Accordion>
+
+<Accordion title="Dependency Upgrades">
+  * Bump ubuntu from noble-20261110.1 to noble-20261120.1 in /rosetta/container in the docker group across 1 directory [#14885](https://github.com/hiero-ledger/hiero-mirror-node/pull/14885)
+  * Bump the bootstrap group in /tools/bootstrap with 2 updates [#14884](https://github.com/hiero-ledger/hiero-mirror-node/pull/14884)
+  * Bump yargs from 18.2.0 to 18.2.1 in /tools/log-downloader in the log-downloader group [#14883](https://github.com/hiero-ledger/hiero-mirror-node/pull/14883)
+  * Bump securego/gosec from f9d10b5c8edb2590a10683c8d1e72520491621aa to 4d3f35919d6561487c5a1f528f3086c8f35c34b3 in the actions group [#14882](https://github.com/hiero-ledger/hiero-mirror-node/pull/14882)
+  * Bump google.golang.org/grpc from 1.85.0 to 1.85.1 in /rosetta in the rosetta group [#14880](https://github.com/hiero-ledger/hiero-mirror-node/pull/14880)
+  * Bump extensionless from 2.1.1 to 2.1.2 in /rest/monitoring in the monitoring group [#14879](https://github.com/hiero-ledger/hiero-mirror-node/pull/14879)
+  * Bump the java group with 10 updates [#14878](https://github.com/hiero-ledger/hiero-mirror-node/pull/14878)
+  * Bump Node.js from 26.14.0 to 26.15.0 [#14866](https://github.com/hiero-ledger/hiero-mirror-node/pull/14866)
+  * Bump the docker group across 10 directories with 3 updates [#14841](https://github.com/hiero-ledger/hiero-mirror-node/pull/14841)
+  * Bump the actions group with 4 updates [#14840](https://github.com/hiero-ledger/hiero-mirror-node/pull/14840)
+  * Bump the rest group in /rest with 4 updates [#14839](https://github.com/hiero-ledger/hiero-mirror-node/pull/14839)
+  * Bump the java group with 3 updates [#14838](https://github.com/hiero-ledger/hiero-mirror-node/pull/14838)
+  * Update JavaScript dependencies [#14809](https://github.com/hiero-ledger/hiero-mirror-node/pull/14809)
+  * Bump cross-spawn from 7.0.6 to 7.1.2 in /rest [#14807](https://github.com/hiero-ledger/hiero-mirror-node/pull/14807)
+  * Bump cross-spawn from 7.0.6 to 7.1.2 in /tools/mirror-report [#14806](https://github.com/hiero-ledger/hiero-mirror-node/pull/14806)
+  * Bump versions for v0.169.0-SNAPSHOT [#14800](https://github.com/hiero-ledger/hiero-mirror-node/pull/14800)
+</Accordion>
+
 ## [v0.168.0](https://github.com/hiero-ledger/hiero-mirror-node/releases/tag/v0.168.0)
 
 Initial support for [HIP 1535](https://hips.hedera.com/#hip-1535) CLPR landed in the importer for the cross-ledger protocol. The CLPR schema, domain models, and repositories were all added. Additionally, the state-change processing and persistence logic was worked on to translate CLPR state from the block stream format to a format suitable for ingestion. Further refinements to the ingest layer and some of the new CLPR REST APIs will be available in the next release.

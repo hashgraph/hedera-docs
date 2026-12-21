@@ -2977,7 +2977,11 @@
                     "group": "Built-in Templates",
                     "pages": [
                       "solutions/tools/scaffold-hbar/templates/index",
-                      "solutions/tools/scaffold-hbar/templates/payments-scheduler"
+                      "solutions/tools/scaffold-hbar/templates/payments-scheduler",
+                      "solutions/tools/scaffold-hbar/templates/bridge",
+                      "solutions/tools/scaffold-hbar/templates/oracles",
+                      "solutions/tools/scaffold-hbar/templates/tokenize-subscriptions",
+                      "solutions/tools/scaffold-hbar/templates/x402-pay-per-use"
                     ]
                   }
                 ]

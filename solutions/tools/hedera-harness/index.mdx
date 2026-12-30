@@ -55,11 +55,12 @@ No project yet? Create one with [Scaffold HBAR](/solutions/tools/scaffold-hbar/i
   ```bash
   npx playwright install chromium
   ```
+- **macOS or Linux.** The evaluate stage sandboxes the judging agent and refuses to run unsandboxed, so it needs seatbelt (already on macOS) or bubblewrap (`apt install bubblewrap` on Linux). An unsandboxed judge could read the code, which is the one thing it may not do — so a missing sandbox ends the run rather than quietly downgrading it
 
-The `doctor` stage checks every one of these before a run starts, and tells you exactly which is missing.
+The `doctor` stage checks the repo-side ones — git, a clean tree, your `harness.yaml` commands, the browser, and your Hedera account — and tells you exactly which is missing. Node and your Claude Code credentials are not among them: those fail where they are used.
 
 <Info>
-Specs that write to the network need a funded Hedera **testnet** account. Export `HEDERA_OPERATOR_ID` and `HEDERA_OPERATOR_KEY` in the shell that runs the harness; the harness passes the key to the judging agent and scrubs it from every artifact it writes. Read-only specs need neither.
+Specs that write to the network need a funded Hedera **testnet** account. Export `HEDERA_OPERATOR_ID` and `HEDERA_OPERATOR_KEY` in the shell that runs the harness — it loads no `.env` of its own, so a key in your project's `.env` does not reach it. The harness passes the key to the judging agent and scrubs it from every artifact it writes. Read-only specs need neither. [Secrets](/solutions/tools/hedera-harness/reference#secrets) covers all three of a run's secrets, including your app's own `.env`, which has to exist before the first run.
 </Info>
 
 ### Install
@@ -105,13 +106,13 @@ DOCTOR -> DERIVE -> GENERATE -> TEST -> EVALUATE -> done
 
 | Stage | What happens |
 |-------|--------------|
-| **Doctor** | Deterministic, no agent. Checks git, a clean tree, your browser and wallet, and that `harness.yaml` names commands that exist — then runs install, build, and test on the untouched repo, so a project that was already broken fails here instead of being blamed on the agent. |
+| **Doctor** | Deterministic, no agent. Checks git, a clean tree, your browser, wallet, and project skills, and that `harness.yaml` names commands that exist — then runs install, build, and test on the untouched repo, so a project that was already broken fails here instead of being blamed on the agent. A missing browser, wallet, or skill set is said out loud and the run goes on; a wrong command or a broken baseline stops it. |
 | **Derive** | An agent reads your spec — only the spec, never the code — and writes down the checklist a judge could settle by reading a value. It runs before anything is built, so nothing about the app can shape it. |
 | **Generate** | An agent implements the spec. It decides which files to touch and whether to write tests. |
 | **Test** | Install, build, test, stopping at the first failure. No agent involved. |
 | **Evaluate** | A second agent judges the running app against the spec, driving a real browser and reading chain state from the public mirror node. It cannot see your code. |
 
-Only the first stage can stop to ask you anything, and only with `--review`. Everything after it runs to a verdict on its own.
+Only derive can stop to ask you anything, and only with `--review`, which shows you the checklist before a line is written. Everything after it runs to a verdict on its own.
 
 Each attempt is committed to a `harness/<timestamp>` branch. When the run ends you are back on the branch you started from, and the work is there to inspect, cherry-pick, or throw away.
 

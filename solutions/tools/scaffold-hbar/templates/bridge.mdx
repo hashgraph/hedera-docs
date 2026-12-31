@@ -1,0 +1,222 @@
+---
+title: "Bridge"
+description: "Move a token between Ethereum Sepolia and Hedera testnet with Chainlink CCIP, LayerZero or Axelar, each deployed from Foundry scripts and used from one Next.js UI."
+---
+
+Bridge a token between Ethereum Sepolia and Hedera testnet three ways and compare them. The template deploys a token on each chain for each provider, wires the two together, and gives you one UI to send in either direction. On Hedera, every provider ends in a native HTS token that wallets show like any other.
+
+<Card title="Get the code" icon="github" href="https://github.com/hedera-dev/scaffold-hbar/tree/templates/bridge">
+  `npx scaffold-hbar@latest --template bridge`
+</Card>
+
+<Warning>
+The template's contracts, scripts and frontend are experimental and have not been audited. Do not use them in production without your own security review.
+</Warning>
+
+<Warning>
+**Axelar does not currently work on Hedera testnet.** Since Hedera services v0.79, HTS no longer accepts a contract key from a `delegatecall`, and the ITS token manager mints and burns through one. Minting on Hedera fails with `HTSCallFailed(326)`, and transfers from Sepolia fail on arrival with `GiveTokenFailed`. Use CCIP or LayerZero until a fixed Hedera ITS deployment is live.
+</Warning>
+
+## Overview
+
+Each provider has its own contracts and its own token, so you can deploy one, two or all three. All of them burn or lock on the source chain and mint on the destination.
+
+| Provider | On Sepolia | On Hedera | Delivery |
+| - | - | - | - |
+| [Chainlink CCIP](https://docs.chain.link/ccip) | `BurnMintERC20` and `BurnMintTokenPool` | An ERC-20 and pool, or `HTSBurnMintERC20`, a wrapper around a native HTS token, with `HtsBurnMintTokenPool` | Chainlink's network, no action needed |
+| [LayerZero V2](https://docs.layerzero.network/v2) | `MyOFT`, a standard OFT | `MyHTSConnectorOFT`, which creates an HTS token and mints and burns it | Simple DVN and executor you relay yourself |
+| [Axelar ITS](https://docs.axelar.dev/dev/send-tokens/interchain-tokens/intro/) | An interchain ERC-20 deployed by Axelar | A native HTS token created through the Interchain Token Factory | Axelar's network, through ITS Hub |
+
+| Component | Technology |
+| - | - |
+| Contracts and scripts | Foundry, run through `make` targets in `packages/foundry` |
+| Hedera tokens | HTS system contract at `0x167`: `createFungibleToken`, `mintToken`, `burnToken` |
+| Frontend | A Next.js bridge page at `/`, with a LayerZero relay API at `/api/bridge/layerzero/relay` |
+| Networks | Hedera testnet and Ethereum Sepolia |
+
+## Prerequisites
+
+* Node.js 22.23.4 or later on the 22.x line, Yarn, Git and [Foundry](https://getfoundry.sh)
+* One account funded on both chains. The scripts use the same Foundry keystore for both.
+  * **HBAR:** about 100 for CCIP or LayerZero alone. Hedera transactions here set 15M gas limits, and each HTS token costs up to 40 HBAR to create. Axelar's defaults pay 50 HBAR for the remote deploy and 25 HBAR per send, with the unused part refunded.
+  * **Sepolia ETH:** about 0.1, from any Sepolia faucet.
+* A Sepolia RPC URL, for example from [Alchemy](https://dashboard.alchemy.com). Copy the **Ethereum Sepolia** endpoint.
+
+## Project structure
+
+```text
+packages/foundry/
+  contracts/ccip/                       HTSBurnMintERC20 and HtsBurnMintTokenPool, for the HTS variant
+  contracts/layerzero/                  MyOFT, the HTS connector OFT, and the simple DVN and executor
+  script/ccip/, layerzero/, axelar/     one shell script, Makefile include and README per provider
+  deployments/bridge/                   addresses each step records (gitignored)
+  test/ccip/, test/axelar/              unit tests
+
+packages/nextjs/
+  app/page.tsx                          the bridge UI
+  app/api/bridge/layerzero/relay/       the server-side LayerZero relay
+  services/bridge/config/*.json         per-provider config, written by make bridge-sync-next
+```
+
+## Set up
+
+Create the project, then add your account and RPC URLs to `packages/foundry/.env`:
+
+```bash
+npx scaffold-hbar@latest --template bridge
+cd <project>
+yarn foundry:account:generate    # or yarn foundry:account:import
+```
+
+```bash
+ACCOUNT=your_keystore_name
+SEPOLIA_RPC_URL=https://eth-sepolia.g.alchemy.com/v2/...
+HEDERA_TESTNET_RPC_URL=https://testnet.hashio.io/api
+```
+
+Every step that sends a transaction asks for the keystore password. Run the provider commands from `packages/foundry`. Each provider's `make <provider>-help` prints its steps in order.
+
+## Deploy with CCIP
+
+CCIP needs a token and a pool on each chain, registered with Chainlink's `TokenAdminRegistry` and configured to trust the other chain's pool:
+
+```bash
+cd packages/foundry
+make ccip-deploy-sepolia
+make ccip-deploy-hedera-hts      # or make ccip-deploy-hedera for a plain ERC-20
+make ccip-configure-sepolia
+make ccip-configure-hedera
+make ccip-associate-hedera       # HTS variant only
+```
+
+`ccip-deploy-hedera-hts` deploys `HTSBurnMintERC20`, which creates an 8-decimal HTS token with 40 HBAR (`CCIP_HEDERA_HTS_CREATE_VALUE`) and keeps its supply key. CCIP registers the wrapper, and users hold the HTS token. Associate the receiving account with the token before sending to Hedera.
+
+Send 1 token (8 decimals) each way:
+
+```bash
+make ccip-send-from-sepolia AMOUNT=100000000
+make ccip-send-from-hedera-hts AMOUNT=100000000    # make ccip-send-from-hedera for the ERC-20
+```
+
+From Hedera, the script approves the wrapper to take the HTS token, approves the router to take the wrapper's token, and sends.
+
+Both sends pay the router's quoted fee plus 25% (`CCIP_SEPOLIA_FEE_BUFFER_BPS`, `CCIP_HEDERA_FEE_BUFFER_BPS`), because the fee can rise between the quote and the transaction. On testnet in December 2026:
+
+| | Sepolia → Hedera | Hedera → Sepolia |
+| - | - | - |
+| Quoted fee | 0.0004 ETH | 32.77 HBAR |
+| Delivery | 15 to 16 minutes, mostly Sepolia finality | About a minute |
+
+Track messages on the [CCIP Explorer](https://ccip.chain.link). Wait for a transfer to arrive before sending it back.
+
+## Deploy with LayerZero
+
+LayerZero needs an OFT on each chain, a DVN and executor on each chain, and each OFT pointed at the other:
+
+```bash
+cd packages/foundry
+make layerzero-deploy                # both OFTs and both worker pairs
+make layerzero-wire-sepolia
+make layerzero-wire-hedera
+make layerzero-verify-wiring
+make layerzero-associate-hedera
+```
+
+`MyHTSConnectorOFT` creates its HTS token with 40 HBAR (`HEDERA_HTS_CREATE_VALUE`) and becomes its supply key. The Sepolia OFT mints 1 token to the deployer.
+
+The HTS token has 18 decimals to match the OFT. HTS amounts are `int64`, so a single transfer, and the token's total supply, can't go over about 9.22 tokens.
+
+Send 0.01 token each way, then deliver each packet yourself:
+
+```bash
+make layerzero-send-from-sepolia AMOUNT=10000000000000000
+make layerzero-relay DIRECTION=sepolia-to-hedera TX=0x...
+
+make layerzero-send-from-hedera AMOUNT=10000000000000000
+make layerzero-relay DIRECTION=hedera-to-sepolia TX=0x...
+```
+
+### The relay
+
+The template wires LayerZero's simple workers instead of the production DVNs and executors, so nothing delivers a packet on its own. `make layerzero-relay` reads `PacketSent` from the source transaction, calls `verify` on the destination DVN, then `commitAndExecute` on the destination executor, which calls `lzReceive` on the OFT. Packets on a route are delivered in nonce order. Relaying a packet that has already arrived does nothing.
+
+The UI can relay for you. Set `LAYERZERO_RELAY_PRIVATE_KEY` in `packages/nextjs/.env` to a testnet-only key funded on both chains, and restart the app. Without it, the UI sends the transfer and shows the `make layerzero-relay` command to run.
+
+## Deploy with Axelar
+
+<Note>
+These steps deploy, but transfers to and from Hedera fail for now. See the warning at the top of this page.
+</Note>
+
+Axelar starts on Hedera. The Interchain Token Factory creates the HTS token there, then sends a message that deploys the matching ERC-20 on Sepolia:
+
+```bash
+cd packages/foundry
+make axelar-deploy-hedera
+make axelar-deploy-sepolia           # wait for the message on AxelarScan
+make axelar-resolve-sepolia-token
+make axelar-associate-hedera
+make axelar-mint-hedera AMOUNT=100000000
+make axelar-mint-sepolia AMOUNT=100000000
+make axelar-send-from-sepolia AMOUNT=100000000
+make axelar-approve-hedera AMOUNT=100000000
+make axelar-send-from-hedera AMOUNT=100000000
+```
+
+Messages from Hedera go through ITS Hub, so they take two hops on [AxelarScan](https://testnet.axelarscan.io). If one stops with `INSUFFICIENT_GAS_FOR_EXECUTION`, add gas with `make axelar-add-gas-hedera TX_HASH=0x... LOG_INDEX=...`.
+
+## Use the bridge UI
+
+Copy the recorded addresses into the frontend config, then start the app:
+
+```bash
+make bridge-sync-next PROVIDER=all    # or ccip, layerzero, axelar
+cd ../..
+yarn next:dev                         # http://localhost:3000
+```
+
+Connect the account you deployed with. Choose a provider, a direction and an amount. The page shows:
+
+* the source and destination token balances, with an **HTS** badge on Hedera
+* whether the route's contracts are configured and deployed
+* the quote: the amount in base units and the native fee
+* the approvals the route still needs
+
+The main button sends one approval at a time, then the transfer. After sending, the page links to the provider's explorer. For LayerZero it relays, or shows the relay command.
+
+The UI reads Sepolia through `NEXT_PUBLIC_SEPOLIA_RPC_URL` in `packages/nextjs/.env`, or a public RPC if it's empty.
+
+## Command reference
+
+| Command | What it does |
+| - | - |
+| `make <provider>-help` | Prints the provider's steps |
+| `make bridge-sync-next PROVIDER=<provider>` | Writes recorded addresses to `packages/nextjs/services/bridge/config/` |
+| `make layerzero-balances` | Shows the LayerZero token balance on both chains |
+| `make axelar-status` | Shows the Axelar token ID and token addresses on both chains |
+| `yarn foundry:test` | Runs the unit tests |
+| `yarn foundry:verify:testnet 0x... contracts/<File>.sol:<Contract>` | Verifies a Hedera contract on Sourcify |
+
+## What this template simplifies
+
+* **LayerZero has no real DVN or executor.** Anyone with gas can verify and deliver a packet through the simple workers, and the DVN checks nothing. A production OApp uses LayerZero's DVNs and executors.
+* **One account does everything.** The deployer owns every token and pool, keeps minting rights, and receives the test supply.
+* **No rate limits.** The CCIP pools are configured with rate limiting turned off.
+* **Testnet only.** Every address, chain selector and endpoint ID is set for Sepolia and Hedera testnet.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Chainlink CCIP on Hedera" icon="link" href="/evm/integrations/cross-chain/chainlink-ccip">
+    Chain selectors, routers and supported tokens for Hedera.
+  </Card>
+  <Card title="LayerZero on Hedera" icon="layer-group" href="/evm/integrations/cross-chain/layerzero">
+    Endpoint IDs, OFTs and HTS connectors on Hedera.
+  </Card>
+  <Card title="Token association" icon="link" href="/native/tokens/associate">
+    Why an account has to associate before it can hold an HTS token.
+  </Card>
+  <Card title="Built-in Templates" icon="layer-group" href="/solutions/tools/scaffold-hbar/templates/index">
+    The other templates that ship with Scaffold HBAR.
+  </Card>
+</CardGroup>

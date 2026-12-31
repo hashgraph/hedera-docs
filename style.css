@@ -135,7 +135,7 @@ b,
 html:not(.dark):not([data-theme='dark']) .landing-container {
   --landing-fg-primary: #11151D;
   --landing-fg-secondary: rgba(17, 21, 29, 0.70);
-  --landing-fg-tertiary: rgba(17, 21, 29, 0.55);
+  --landing-fg-tertiary: rgba(17, 21, 29, 0.70);
   --landing-border: rgba(17, 21, 29, 0.10);
   --landing-card-bg: rgba(255, 255, 255, 0.82);
   --landing-card-icon-bg: linear-gradient(135deg, #A893F4 0%, #5C7BFF 100%);

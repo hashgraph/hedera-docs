@@ -217,7 +217,7 @@ function _schedule(uint256 at) internal {
 Three details of this are worth keeping if you write your own:
 
 * **Capacity is per second.** A given consensus second can only hold so much scheduled gas, so `hasScheduleCapacity` is checked first and the contract walks forward a second at a time, up to `MAX_SCHEDULE_ATTEMPTS`, rather than giving up on a full second.
-* **Gas is sized, not guessed.** `COUPON_GAS_BASE` is 2,000,000 and each holder adds `COUPON_GAS_PER_HOLDER` of 150,000. The `hasScheduleCapacity` and `scheduleCall` pair alone measures about 1.4M gas on testnet: system-contract calls are far pricier than ordinary EVM gas.
+* **Gas is sized, not guessed.** `COUPON_GAS_BASE` is 2,000,000 and each holder adds `COUPON_GAS_PER_HOLDER` of 750,000, which covers that holder's HTS ERC-20 `transfer` (about 720k gas on testnet). With less, the reschedule at the end of `payCoupon()` runs out of gas, the whole coupon reverts and the consumed schedule is never replaced. The `hasScheduleCapacity` and `scheduleCall` pair alone measures about 1.4M gas on testnet: system-contract calls are far pricier than ordinary EVM gas.
 * **The schedule fires a few seconds late on purpose.** `SCHEDULE_FIRING_MARGIN` is 3 seconds, because a transaction's `block.timestamp` reads slightly behind its own consensus time. Asking the network to fire exactly at the due second makes `payCoupon`'s own `block.timestamp < dueTime` guard revert on the first attempt. The margin delays only *when* the call executes; `dueTime`, which the guard checks and the page shows, stays the clean period boundary.
 
 **You should see** status `RUNNING` at `#bond-status`, the pending schedule's address at `#schedule-address`, and the next coupon's due time counting down at `#next-coupon`.
@@ -228,19 +228,32 @@ At the due second the network calls `payCoupon()`. Nobody presses anything. It c
 
 ```solidity
 uint256 nextDue = dueTime + periodSeconds;   // captured before _schedule overwrites dueTime
-uint256 totalPaid;
-for (uint256 i = 0; i < n; i++) {
-    if (amounts[i] == 0) continue;
-    if (!stablecoin.transfer(holders[i], amounts[i])) revert TransferFailed();
-    totalPaid += amounts[i];
-}
 
+// The coupon advances before any token moves.
 if (isLast) {
     status = Status.MATURED;
     currentSchedule = address(0);
-    emit PrincipalRepaid(coupon, totalPaid);
 } else {
     currentCoupon = coupon + 1;
+}
+
+uint256 totalPaid;
+for (uint256 i = 0; i < n; i++) {
+    if (amounts[i] == 0) continue;
+    if (_tryPay(holders[i], amounts[i])) {
+        totalPaid += amounts[i];
+    } else {
+        // A holder who cannot receive (unassociated, frozen) keeps their money in the bond
+        // for claimFor; everyone else is paid and the next coupon is still scheduled.
+        unpaidOf[holders[i]] += amounts[i];
+        totalUnpaid += amounts[i];
+        emit CouponUnpaid(coupon, holders[i], amounts[i]);
+    }
+}
+
+if (isLast) {
+    emit PrincipalRepaid(coupon, totalPaid);
+} else {
     emit CouponPaid(coupon, totalPaid);
     _schedule(nextDue);
 }

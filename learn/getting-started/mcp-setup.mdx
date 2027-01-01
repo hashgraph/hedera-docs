@@ -12,6 +12,7 @@ import VSCodeSetup from '/snippets/mcp/vscode.mdx';
 import ChatGPTSetup from '/snippets/mcp/chatgpt.mdx';
 import CodexSetup from '/snippets/mcp/codex.mdx';
 import GeminiCliSetup from '/snippets/mcp/gemini-cli.mdx';
+import AutomatioSetup from '/snippets/mcp/automatio.mdx';
 import AgentInstructions from '/snippets/mcp/agent-instructions.mdx';
 
 Connect your AI tools to the official Hedera documentation for real-time, accurate answers to your Hedera-related questions directly from the source. This server searches and reads the docs. To have an agent create Hedera transactions, use the [Network MCP Server](/solutions/ai/hosted-mcp-server), part of [AI Studio](/solutions/ai/index).
@@ -313,6 +314,14 @@ To edit the settings file directly instead, add the following to `~/.gemini/sett
 
 ---
 
+### Automatio
+
+[Automatio](https://automatio.ai) is a web-based AI agent that connects to remote MCP servers by URL. Nothing is installed on your machine.
+
+<AutomatioSetup />
+
+---
+
 ## Agent Instructions
 
 Connecting the server makes the Hedera Docs tools available. Project instructions tell your agent when to use them, so Hedera questions go to the docs instead of the model's memory. Add the instructions to the file your AI tool reads at the start of every session. _Some tools read more than one of these files, so add the instructions to only one of them._
@@ -406,6 +415,7 @@ A quick-reference table of config file paths and JSON formats for each tool:
 | **Claude Code** | CLI: `claude mcp add --scope user` | — | — |
 | **Codex** | `~/.codex/config.toml` | `mcp_servers.<name>` | `url` |
 | **Gemini CLI** | `~/.gemini/settings.json` | `mcpServers` | `url` (+ `type: "http"`) |
+| **Automatio** | Integrations → MCP → Add by URL | UI-based | URL field |
 | **ChatGPT** (web) | [chatgpt.com/plugins](https://chatgpt.com/plugins) → + → Add custom MCP server | UI-based | URL field |
 | **ChatGPT** (desktop) | Settings → MCP servers → Add server | UI-based | URL field |
 
